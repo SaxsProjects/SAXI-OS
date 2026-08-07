@@ -1,0 +1,47 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { AGENT_REGISTRY, AgentKey, Task, TaskStatus } from '@saxi-os/agent-contracts';
+import { CreateTaskInput, TASKS_REPOSITORY, TasksRepository } from './tasks.repository';
+
+@Injectable()
+export class TasksService {
+  constructor(@Inject(TASKS_REPOSITORY) private readonly repo: TasksRepository) {}
+
+  private assertAgentExists(agentKey: AgentKey) {
+    const agent = AGENT_REGISTRY.find((a) => a.key === agentKey);
+    if (!agent) {
+      throw new NotFoundException(`Unknown agent: ${agentKey}`);
+    }
+    return agent;
+  }
+
+  async createTask(input: CreateTaskInput): Promise<Task> {
+    this.assertAgentExists(input.agentKey);
+    return this.repo.create(input);
+  }
+
+  async getTask(agentKey: AgentKey, id: string): Promise<Task> {
+    this.assertAgentExists(agentKey);
+    const task = await this.repo.findById(id);
+    if (!task || task.agentKey !== agentKey) {
+      throw new NotFoundException(`Task ${id} not found for agent ${agentKey}`);
+    }
+    return task;
+  }
+
+  async listTasks(agentKey: AgentKey, status?: TaskStatus): Promise<Task[]> {
+    this.assertAgentExists(agentKey);
+    return this.repo.findByAgent(agentKey, status);
+  }
+
+  async getCapabilities(agentKey: AgentKey): Promise<string[]> {
+    return this.assertAgentExists(agentKey).capabilities;
+  }
+
+  async updateStatus(
+    id: string,
+    status: TaskStatus,
+    patch?: Partial<Pick<Task, 'result' | 'error' | 'startedAt' | 'completedAt'>>,
+  ): Promise<Task> {
+    return this.repo.updateStatus(id, status, patch);
+  }
+}
