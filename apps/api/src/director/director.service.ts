@@ -24,7 +24,12 @@ export class DirectorService {
     return this.approvals.findByStatus(status);
   }
 
+  async getApproval(id: string) {
+    return this.approvals.findById(id);
+  }
+
   async decide(id: string, decision: 'approve' | 'reject', note?: string) {
+
     const existing = await this.approvals.findById(id);
     if (!existing) {
       throw new NotFoundException(`Approval ${id} not found`);

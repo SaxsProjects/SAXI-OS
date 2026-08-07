@@ -11,6 +11,7 @@ import { DevModule } from './dev/dev.module';
 import { QaModule } from './qa/qa.module';
 import { DevOpsModule } from './devops/devops.module';
 import { MarketingModule } from './marketing/marketing.module';
+import { IntelligenceModule } from './intelligence/intelligence.module';
 
 @Module({
   imports: [
@@ -25,10 +26,12 @@ import { MarketingModule } from './marketing/marketing.module';
     QaModule,
     DevOpsModule,
     MarketingModule,
+    IntelligenceModule,
   ],
   controllers: [HealthController],
 })
 export class AppModule {}
+
 
 
 
