@@ -1,0 +1,318 @@
+create extension if not exists pgcrypto;
+create extension if not exists vector;
+
+-- ============ core ============
+create schema if not exists core;
+
+create table core.users (
+  id uuid primary key default gen_random_uuid(),
+  email text unique not null,
+  name text not null,
+  role text not null check (role in ('owner','staff')),
+  password_hash text,
+  created_at timestamptz not null default now()
+);
+
+create table core.customers (
+  id uuid primary key default gen_random_uuid(),
+  business_name text not null,
+  industry text,
+  contact_name text,
+  email text,
+  phone text,
+  whatsapp text,
+  address text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table core.customer_profiles (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references core.customers(id) on delete cascade,
+  goals text,
+  target_audience text,
+  brand_colors jsonb,
+  fonts jsonb,
+  style text,
+  animations text,
+  competitors jsonb,
+  reference_sites jsonb,
+  budget numeric(12,2),
+  timeline text,
+  hosting_pref text,
+  domain_pref text,
+  social_links jsonb,
+  future_plans text,
+  raw_interview jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create table core.projects (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references core.customers(id),
+  name text not null,
+  slug text unique not null,
+  status text not null default 'intake' check (status in
+    ('intake','analysis','architecture','development','review','qa','testing',
+     'preview','approval','production','closed')),
+  portal_token uuid unique not null default gen_random_uuid(),
+  qr_code_url text,
+  owner_id uuid references core.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  closed_at timestamptz
+);
+
+create table core.project_milestones (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references core.projects(id) on delete cascade,
+  name text not null,
+  phase text not null,
+  status text not null default 'pending' check (status in ('pending','in_progress','done','blocked')),
+  due_date date,
+  completed_at timestamptz,
+  notes text
+);
+
+create table core.audit_log (
+  id uuid primary key default gen_random_uuid(),
+  actor_type text not null check (actor_type in ('user','agent','system')),
+  actor_id text not null,
+  action text not null,
+  entity_type text not null,
+  entity_id text not null,
+  metadata jsonb default '{}',
+  created_at timestamptz not null default now()
+);
+
+-- ============ commerce ============
+create schema if not exists commerce;
+
+create table commerce.quotes (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references core.projects(id),
+  customer_id uuid not null references core.customers(id),
+  quote_number text unique not null,
+  status text not null default 'draft' check (status in ('draft','sent','accepted','rejected','expired')),
+  line_items jsonb not null default '[]',
+  subtotal numeric(12,2) not null default 0,
+  tax numeric(12,2) not null default 0,
+  total numeric(12,2) not null default 0,
+  currency text not null default 'ZAR',
+  valid_until date,
+  pdf_url text,
+  qr_payload text,
+  created_at timestamptz not null default now()
+);
+
+create table commerce.payment_milestones (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references core.projects(id),
+  name text not null,
+  percentage numeric(5,2) not null,
+  amount numeric(12,2),
+  status text not null default 'pending' check (status in ('pending','invoiced','paid')),
+  due_condition text
+);
+
+create table commerce.invoices (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references core.projects(id),
+  quote_id uuid references commerce.quotes(id),
+  payment_milestone_id uuid references commerce.payment_milestones(id),
+  invoice_number text unique not null,
+  type text not null check (type in ('deposit','milestone','final')),
+  status text not null default 'draft' check (status in ('draft','sent','paid','overdue','cancelled')),
+  line_items jsonb not null default '[]',
+  subtotal numeric(12,2) not null default 0,
+  tax numeric(12,2) not null default 0,
+  total numeric(12,2) not null default 0,
+  amount_paid numeric(12,2) not null default 0,
+  due_date date,
+  pdf_url text,
+  qr_payload text,
+  created_at timestamptz not null default now()
+);
+
+create table commerce.payments (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid not null references commerce.invoices(id),
+  amount numeric(12,2) not null,
+  method text not null,
+  reference text,
+  received_at timestamptz not null default now(),
+  reconciled boolean not null default false
+);
+
+create table commerce.receipts (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid not null references commerce.invoices(id),
+  receipt_number text unique not null,
+  amount numeric(12,2) not null,
+  method text not null,
+  paid_at timestamptz not null,
+  pdf_url text,
+  created_at timestamptz not null default now()
+);
+
+-- ============ agents ============
+create schema if not exists agents;
+
+create table agents.agent_registry (
+  key text primary key,
+  name text not null,
+  department text not null,
+  description text,
+  capabilities jsonb not null default '[]',
+  status text not null default 'active' check (status in ('active','disabled')),
+  health_endpoint text,
+  created_at timestamptz not null default now()
+);
+
+create table agents.permissions (
+  id uuid primary key default gen_random_uuid(),
+  agent_key text not null references agents.agent_registry(key),
+  allowed_action text not null,
+  target_agent_key text references agents.agent_registry(key),
+  unique (agent_key, allowed_action, target_agent_key)
+);
+
+create table agents.tasks (
+  id uuid primary key default gen_random_uuid(),
+  agent_key text not null references agents.agent_registry(key),
+  project_id uuid references core.projects(id),
+  type text not null,
+  payload jsonb not null default '{}',
+  status text not null default 'queued' check (status in
+    ('queued','running','needs_approval','completed','failed','cancelled')),
+  priority int not null default 5,
+  result jsonb,
+  error text,
+  requested_by text not null,
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  completed_at timestamptz
+);
+
+create table agents.events (
+  id bigserial primary key,
+  type text not null,
+  agent_key text,
+  task_id uuid references agents.tasks(id),
+  payload jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create table agents.approvals (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references agents.tasks(id),
+  agent_key text not null references agents.agent_registry(key),
+  title text not null,
+  summary text,
+  payload jsonb not null default '{}',
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  decided_by uuid references core.users(id),
+  decided_at timestamptz,
+  decision_note text,
+  notify_channel text not null default 'dashboard' check (notify_channel in ('dashboard','whatsapp','email')),
+  created_at timestamptz not null default now()
+);
+
+-- ============ knowledge ============
+create schema if not exists knowledge;
+
+create table knowledge.documents (
+  id uuid primary key default gen_random_uuid(),
+  source text not null check (source in ('drive','upload','generated')),
+  title text not null,
+  drive_file_id text,
+  mime_type text,
+  tags jsonb default '[]',
+  project_id uuid references core.projects(id),
+  uploaded_by text,
+  created_at timestamptz not null default now()
+);
+
+create table knowledge.document_versions (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references knowledge.documents(id) on delete cascade,
+  version int not null,
+  drive_file_id text,
+  ocr_text text,
+  checksum text,
+  created_at timestamptz not null default now(),
+  unique (document_id, version)
+);
+
+create table knowledge.kb_articles (
+  id uuid primary key default gen_random_uuid(),
+  category text not null check (category in ('policy','service','pricing','template','faq','contract')),
+  title text not null,
+  body text not null,
+  tags jsonb default '[]',
+  updated_at timestamptz not null default now()
+);
+
+create table knowledge.embeddings (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid references knowledge.documents(id) on delete cascade,
+  kb_article_id uuid references knowledge.kb_articles(id) on delete cascade,
+  chunk_index int not null default 0,
+  content text not null,
+  embedding vector(1024) not null,
+  created_at timestamptz not null default now(),
+  check (document_id is not null or kb_article_id is not null)
+);
+create index on knowledge.embeddings using hnsw (embedding vector_cosine_ops);
+
+-- ============ content ============
+create schema if not exists content;
+
+create table content.marketing_assets (
+  id uuid primary key default gen_random_uuid(),
+  type text not null check (type in
+    ('post','blog','ad','email_campaign','hook','caption','video_script',
+     'image','video','music','voiceover','flyer','poster','brochure','thumbnail')),
+  title text,
+  body text,
+  media_url text,
+  status text not null default 'draft' check (status in ('draft','review','approved','published')),
+  platform text,
+  scheduled_at timestamptz,
+  published_at timestamptz,
+  created_by_agent text references agents.agent_registry(key),
+  created_at timestamptz not null default now()
+);
+
+create table content.social_posts (
+  id uuid primary key default gen_random_uuid(),
+  asset_id uuid not null references content.marketing_assets(id),
+  platform text not null check (platform in
+    ('facebook','whatsapp','instagram','linkedin','tiktok','pinterest','youtube')),
+  external_post_id text,
+  status text not null default 'scheduled' check (status in ('scheduled','published','failed')),
+  scheduled_at timestamptz,
+  published_at timestamptz,
+  metrics jsonb default '{}'
+);
+
+-- ============ analytics ============
+create schema if not exists analytics;
+
+create table analytics.metric_snapshots (
+  id bigserial primary key,
+  metric_key text not null,
+  dimension jsonb default '{}',
+  value numeric not null,
+  captured_at timestamptz not null default now()
+);
+
+create table analytics.funnels (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  stage text not null,
+  project_id uuid references core.projects(id),
+  customer_id uuid references core.customers(id),
+  entered_at timestamptz not null default now(),
+  exited_at timestamptz
+);
