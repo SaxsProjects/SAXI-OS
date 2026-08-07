@@ -1,22 +1,80 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AGENT_REGISTRY } from '@saxi-os/agent-contracts';
 import { TasksService } from '../agents/tasks.service';
 import { APPROVALS_REPOSITORY, ApprovalsRepository, CreateApprovalInput } from './approvals.repository';
+import { WhatsappService } from '../notifications/whatsapp.service';
 
 @Injectable()
 export class DirectorService {
+  private readonly twilioAccountSid: string;
+  private readonly twilioAuthToken: string;
+  private readonly twilioWhatsappFrom: string;
+  private readonly ownerPhone: string;
+
   constructor(
     @Inject(APPROVALS_REPOSITORY) private readonly approvals: ApprovalsRepository,
     private readonly tasksService: TasksService,
-  ) {}
+    @Optional() private readonly whatsappService?: WhatsappService,
+  ) {
+    this.twilioAccountSid = process.env.TWILIO_ACCOUNT_SID ?? '';
+    this.twilioAuthToken = process.env.TWILIO_AUTH_TOKEN ?? '';
+    this.twilioWhatsappFrom = process.env.TWILIO_WHATSAPP_FROM ?? 'whatsapp:+14155238886';
+    this.ownerPhone = process.env.OWNER_WHATSAPP_TO ?? 'whatsapp:+27613991212';
+  }
 
   listAgents() {
     return AGENT_REGISTRY;
   }
 
+  async sendWhatsappAlert(title: string, summary: string) {
+    if (this.whatsappService) {
+      const baileysRes = await this.whatsappService.sendOwnerApprovalAlert(title, summary);
+      if (baileysRes.sent) {
+        return { sent: true, provider: 'baileys' };
+      }
+    }
+
+    if (!this.twilioAccountSid || !this.twilioAuthToken) {
+      return { sent: false, reason: 'No active WhatsApp provider configured' };
+    }
+
+    try {
+      const url = `https://api.twilio.com/2010-04-01/Accounts/${this.twilioAccountSid}/Messages.json`;
+      const auth = Buffer.from(`${this.twilioAccountSid}:${this.twilioAuthToken}`).toString('base64');
+      const body = new URLSearchParams({
+        From: this.twilioWhatsappFrom,
+        To: this.ownerPhone,
+        Body: `🚨 *SAXI OS Approval Required*\n\n*${title}*\n${summary}\n\nApprove via SAXI OS Dashboard.`,
+      });
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body,
+      });
+
+      if (response.ok) {
+        const data = (await response.json()) as { sid: string };
+        return { sent: true, messageSid: data.sid, provider: 'twilio' };
+      }
+    } catch {
+      // Fallback
+    }
+
+    return { sent: false, reason: 'Dispatch failed' };
+  }
+
   async requestApproval(input: CreateApprovalInput) {
     const approval = await this.approvals.create(input);
     await this.tasksService.updateStatus(input.taskId, 'needs_approval');
+
+    if (input.notifyChannel === 'whatsapp') {
+      await this.sendWhatsappAlert(input.title, input.summary ?? '');
+    }
+
     return approval;
   }
 
@@ -29,7 +87,6 @@ export class DirectorService {
   }
 
   async decide(id: string, decision: 'approve' | 'reject', note?: string) {
-
     const existing = await this.approvals.findById(id);
     if (!existing) {
       throw new NotFoundException(`Approval ${id} not found`);
