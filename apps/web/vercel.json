@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "name": "saxi-os-web",
+  "framework": "nextjs",
+  "buildCommand": "npm run build --workspace=apps/web",
+  "outputDirectory": "apps/web/.next"
+}
