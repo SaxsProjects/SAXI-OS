@@ -19,7 +19,6 @@ import { KnowledgeBaseService } from '../src/intelligence/knowledge-base.service
 import { AnalyticsService } from '../src/intelligence/analytics.service';
 import { DataAnalystService } from '../src/intelligence/data-analyst.service';
 import { AiTrainerService } from '../src/intelligence/ai-trainer.service';
-import { TasksService } from '../src/agents/tasks.service';
 
 describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
   let moduleRef: TestingModule;
@@ -43,7 +42,6 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
   let analyticsService: AnalyticsService;
   let dataAnalystService: DataAnalystService;
   let aiTrainerService: AiTrainerService;
-  let tasksService: TasksService;
 
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({
@@ -69,7 +67,6 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
     analyticsService = moduleRef.get(AnalyticsService);
     dataAnalystService = moduleRef.get(DataAnalystService);
     aiTrainerService = moduleRef.get(AiTrainerService);
-    tasksService = moduleRef.get(TasksService);
   });
 
   afterAll(async () => {
@@ -83,73 +80,91 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
       contactName: 'Sarah Jenkins',
       email: 'sarah@apexfin.co.za',
       phone: '+27821234567',
-      projectScope: 'Custom Client Portal and Loan Application System',
-      budgetZar: 45000,
+      serviceInterest: 'Custom Client Portal and Loan Application System',
     });
-    expect(leadRes.quote.id).toBeDefined();
+    expect(leadRes.taskId).toBeDefined();
 
-    // 2. Finance Agent & Operations Director Gate for Quote (> 5000 ZAR)
-    const quoteApproval = await directorService.requestApproval({
-      taskId: leadRes.taskId,
-      agentKey: 'sales',
-      title: 'Approve Apex Financial Quote',
-      notifyChannel: 'dashboard',
-    });
-    await directorService.decide(quoteApproval.id, 'approve', 'Approved by owner');
+    // 2. Finance Agent & Operations Director Gate for Invoice (> ZAR 5,000)
+    const invoiceRes = await financeService.createInvoiceTask(
+      {
+        projectId: 'proj-apex-001',
+        invoiceNumber: 'INV-2026-001',
+        type: 'deposit',
+        subtotal: 45000,
+        tax: 6750,
+        total: 51750,
+      },
+      'sales',
+    );
+    expect(invoiceRes.status).toBe('needs_approval');
+    expect(invoiceRes.approval).toBeDefined();
+    if (invoiceRes.approval) {
+      await directorService.decide(invoiceRes.approval.id, 'approve', 'Approved invoice');
+    }
 
     // 3. Business Analyst Agent conducts requirements interview
-    const baRes = await baService.runRequirementsInterview({
-      businessName: 'Apex Financial Services',
-      contactEmail: 'sarah@apexfin.co.za',
-      projectTitle: 'Loan Application Portal',
-      goals: ['Automate loan approvals', 'Instant document verification'],
-      featuresNeeded: ['Customer Dashboard', 'ID Upload', 'Credit Check API'],
-    });
-    expect(baRes.srsDoc).toContain('Loan Application Portal');
+    const baRes = await baService.processRequirementsInterview(
+      {
+        customerId: 'cust-apex-001',
+        businessName: 'Apex Financial Services',
+        goals: 'Automate loan approvals and instant document verification',
+        targetAudience: 'Financial services applicants',
+      },
+      'sales',
+    );
+    expect(baRes.srs.title).toContain('Apex Financial Services');
 
     // 4. Document Manager Agent organizes Google Drive hierarchy
-    const docRes = await documentManagerService.organizeDriveFolder({
+    const docRes = await documentManagerService.setupProjectDriveFolder({
       businessName: 'Apex Financial Services',
       projectSlug: 'loan-application-portal',
     });
-    expect(docRes.folders).toContain('Invoices');
+    expect(docRes.subfolders).toContain('Customers/Apex Financial Services/Projects/loan-application-portal/Invoices');
 
     // 5. Customer Portal Agent provisions portal token & QR code
     const portalRes = await customerPortalService.provisionPortal({
       projectId: 'proj-apex-001',
-      customerEmail: 'sarah@apexfin.co.za',
+      projectName: 'Loan Application Portal',
+      customerName: 'Sarah Jenkins',
     });
     expect(portalRes.portalToken).toBeDefined();
-    expect(portalRes.qrCodeSvg).toContain('<svg');
+    expect(portalRes.qrCodeUrl).toBeDefined();
 
     // 6. Developer Coordinator Agent creates brief
-    const devBrief = await devCoordinatorService.createDevelopmentBrief({
-      projectId: 'proj-apex-001',
-      srsRequirements: ['Customer Dashboard', 'ID Upload'],
-    });
-    expect(devBrief.brief.briefId).toBeDefined();
+    const devBrief = await devCoordinatorService.createDevelopmentBrief(
+      {
+        projectId: 'proj-apex-001',
+        featureTitle: 'Customer Dashboard & ID Upload',
+        userStories: ['As a customer I want to upload my ID document'],
+      },
+      'ba',
+    );
+    expect(devBrief.brief.id).toBeDefined();
 
     // 7. Code Review Agent reviews PR
     const codeReview = await codeReviewService.reviewPullRequest({
-      prNumber: 42,
-      diffSummary: 'Implemented ID Upload drag-and-drop component',
+      pullRequestId: 'pr-42',
+      projectId: 'proj-apex-001',
+      modifiedFiles: ['apps/web/app/page.tsx'],
     });
-    expect(codeReview.review.approved).toBe(true);
+    expect(codeReview.approved).toBe(true);
 
     // 8. QA Agent executes 12-point QA gate
-    const qaResult = await qaService.verifyProject({
-      projectId: 'proj-apex-001',
-    });
-    expect(qaResult.qaReport.passed).toBe(true);
-    expect(qaResult.qaReport.checks).toHaveLength(12);
+    const qaResult = await qaService.verifyProject('proj-apex-001');
+    expect(qaResult.status).toBe('pass');
+    expect(qaResult.criteriaChecks).toHaveLength(12);
 
     // 9. DevOps Agent triggers Production Deployment -> Operations Director Gate
     const deployRes = await devOpsService.deployVercel({
       projectId: 'proj-apex-001',
       targetEnvironment: 'production',
+      commitHash: 'git-37d4fc9',
     });
     expect(deployRes.status).toBe('needs_approval');
-    await directorService.decide(deployRes.approval.id, 'approve', 'Approved prod deploy');
+    expect(deployRes.approval).toBeDefined();
+    if (deployRes.approval) {
+      await directorService.decide(deployRes.approval.id, 'approve', 'Approved prod deploy');
+    }
 
     // 10. Marketing Agent creates launch draft
     const mktPost = await marketingService.createPost({
@@ -202,11 +217,13 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
     expect(ltvReport.ltvReport.projectedLtv).toBeGreaterThan(0);
 
     // 17. AI Trainer Agent learns from owner decision feedback
-    const trainRes = await aiTrainerService.learnFromDecision({
-      approvalId: deployRes.approval.id,
-      decision: 'approved',
-      note: 'Production deployment approved cleanly',
-    });
-    expect(trainRes.adjustment.targetAgent).toBe('devops');
+    if (deployRes.approval) {
+      const trainRes = await aiTrainerService.learnFromDecision({
+        approvalId: deployRes.approval.id,
+        decision: 'approved',
+        note: 'Production deployment approved cleanly',
+      });
+      expect(trainRes.adjustment.targetAgent).toBe('devops');
+    }
   });
 });
