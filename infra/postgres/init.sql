@@ -316,3 +316,45 @@ create table analytics.funnels (
   entered_at timestamptz not null default now(),
   exited_at timestamptz
 );
+
+-- ============ Seed Data ============
+
+-- Seed Initial Owner User
+insert into core.users (id, email, name, role, password_hash)
+values (
+  '00000000-0000-0000-0000-000000000001',
+  'owner@saxi.co.za',
+  'Operations Director',
+  'owner',
+  encode(digest('OwnerPass123!', 'sha256'), 'hex')
+)
+on conflict (email) do nothing;
+
+-- Seed Autonomous Agent Registry
+insert into agents.agent_registry (key, name, department, description, capabilities, status) values
+('director', 'Operations Director Agent', 'Executive', 'Oversees all operations, approves financial quotes/invoices >= ZAR 5,000, production deployments, and social posts', '["request_approval", "decide_approval", "route_task"]'::jsonb, 'active'),
+('sales', 'Sales Agent', 'Commercial', 'Qualifies leads and generates project quotations', '["handle_lead", "generate_quotation"]'::jsonb, 'active'),
+('business-analyst', 'Business Analyst Agent', 'Engineering', 'Conducts requirements interviews and generates BRD & SRS documents', '["run_requirements_interview", "generate_brd", "generate_srs"]'::jsonb, 'active'),
+('finance', 'Finance Agent', 'Finance', 'Manages invoicing, payments, financial tracking, and forecasting', '["create_invoice", "create_quotation", "generate_forecast"]'::jsonb, 'active'),
+('document-manager', 'Document Manager Agent', 'Operations', 'Organizes Google Drive folder structures and indexes documents', '["organize_drive_folder", "index_document"]'::jsonb, 'active'),
+('customer-portal', 'Customer Portal Agent', 'Client Success', 'Provisions unique portal tokens, SVG QR codes, and project timelines', '["provision_portal", "generate_qr_code"]'::jsonb, 'active'),
+('developer-coordinator', 'Developer Coordinator Agent', 'Engineering', 'Converts SRS into development briefs and prompts Claude Code', '["create_brief", "prompt_claude_code"]'::jsonb, 'active'),
+('code-review', 'Code Review Agent', 'Engineering', 'Executes 6-point PR code reviews', '["review_architecture", "review_naming", "review_security"]'::jsonb, 'active'),
+('qa', 'QA Agent', 'Quality Assurance', 'Enforces 12-point quality assurance gate', '["verify_project", "audit_accessibility", "audit_performance"]'::jsonb, 'active'),
+('devops', 'DevOps Agent', 'DevOps', 'Pushes GitHub, builds Docker, deploys Vercel previews & production gate', '["push_github", "build_docker", "deploy_vercel"]'::jsonb, 'active'),
+('marketing', 'Marketing Agent', 'Growth', 'Creates blog posts, social posts, ad campaigns, and video scripts', '["create_post", "create_blog", "create_ad"]'::jsonb, 'active'),
+('content-creator', 'Content Creator Agent', 'Growth', 'Generates visual marketing assets, flyers, banners, and thumbnails', '["generate_image", "generate_flyer", "generate_video"]'::jsonb, 'active'),
+('brand-guardian', 'Brand Guardian Agent', 'Brand', 'Audits logo usage, fonts, colors, grammar, and brand voice compliance', '["check_logo_usage", "check_fonts", "check_brand_voice"]'::jsonb, 'active'),
+('social-media', 'Social Media Agent', 'Growth', 'Publishes posts to Facebook, IG, LinkedIn, TikTok, YouTube through approval gate', '["post_facebook", "post_instagram", "post_linkedin"]'::jsonb, 'active'),
+('seo', 'SEO Agent', 'Growth', 'Optimizes metadata, structured JSON-LD data, keywords, and sitemaps', '["optimise_metadata", "optimise_keywords", "update_sitemap"]'::jsonb, 'active'),
+('knowledge-base', 'Knowledge Base Agent', 'Intelligence', 'Manages RAG vector search over 1024-dimension embeddings', '["store_policy", "store_pricing", "search_rag"]'::jsonb, 'active'),
+('analytics', 'Analytics Agent', 'Intelligence', 'Generates business intelligence revenue and growth reports', '["report_revenue", "report_growth"]'::jsonb, 'active'),
+('data-analyst', 'Data Analyst Agent', 'Intelligence', 'Calculates Customer Lifetime Value (LTV) and conversion funnels', '["calculate_ltv", "analyse_conversion_funnel"]'::jsonb, 'active'),
+('ai-trainer', 'AI Trainer Agent', 'Intelligence', 'Self-learning loop consuming owner decisions and AI Gateway logs', '["learn_from_decision", "improve_prompt_model"]'::jsonb, 'active')
+on conflict (key) do update set
+  name = excluded.name,
+  department = excluded.department,
+  description = excluded.description,
+  capabilities = excluded.capabilities,
+  status = excluded.status;
+
