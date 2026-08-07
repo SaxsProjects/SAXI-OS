@@ -1,3 +1,4 @@
+import { describe, beforeEach, it, expect } from '@jest/globals';
 import { Test } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
@@ -9,6 +10,7 @@ import { KnowledgeBaseService } from './knowledge-base.service';
 import { AnalyticsService } from './analytics.service';
 import { DataAnalystService } from './data-analyst.service';
 import { AiTrainerService } from './ai-trainer.service';
+
 
 describe('Intelligence Layer (KnowledgeBase, Analytics, DataAnalyst, AiTrainer)', () => {
   let kbService: KnowledgeBaseService;
