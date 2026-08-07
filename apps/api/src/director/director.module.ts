@@ -9,5 +9,7 @@ import { APPROVALS_REPOSITORY } from './approvals.repository';
   imports: [AgentsModule],
   controllers: [DirectorController],
   providers: [DirectorService, { provide: APPROVALS_REPOSITORY, useClass: InMemoryApprovalsRepository }],
+  exports: [DirectorService],
 })
 export class DirectorModule {}
+
