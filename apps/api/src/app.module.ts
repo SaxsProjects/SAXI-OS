@@ -10,6 +10,7 @@ import { CustomerPortalModule } from './portal/customer-portal.module';
 import { DevModule } from './dev/dev.module';
 import { QaModule } from './qa/qa.module';
 import { DevOpsModule } from './devops/devops.module';
+import { MarketingModule } from './marketing/marketing.module';
 
 @Module({
   imports: [
@@ -23,10 +24,12 @@ import { DevOpsModule } from './devops/devops.module';
     DevModule,
     QaModule,
     DevOpsModule,
+    MarketingModule,
   ],
   controllers: [HealthController],
 })
 export class AppModule {}
+
 
 
 
