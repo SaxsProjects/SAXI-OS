@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Query, Post } from '@nestjs/common';
 import { CustomerPortalService, ProvisionPortalInput } from './customer-portal.service';
 
 @Controller('portal')
@@ -11,7 +11,10 @@ export class CustomerPortalController {
   }
 
   @Get(':projectId')
-  getOverview(@Param('projectId') projectId: string) {
-    return this.portalService.getPortalOverview(projectId);
+  getOverview(
+    @Param('projectId') projectId: string,
+    @Query('token') token?: string,
+  ) {
+    return this.portalService.getPortalOverview(projectId, token);
   }
 }
