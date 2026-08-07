@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Inject, forwardRef } from '@nestjs/common';
 import * as qrcode from 'qrcode-terminal';
 import * as path from 'node:path';
+import { DirectorService } from '../director/director.service';
 
 @Injectable()
 export class WhatsappService implements OnModuleInit {
@@ -10,7 +11,10 @@ export class WhatsappService implements OnModuleInit {
   private qrCodeString: string | null = null;
   private readonly ownerPhone: string;
 
-  constructor() {
+  constructor(
+    @Inject(forwardRef(() => DirectorService))
+    private readonly directorService?: DirectorService,
+  ) {
     this.ownerPhone = process.env.OWNER_WHATSAPP_TO ?? 'whatsapp:+27613991212';
   }
 
@@ -60,8 +64,57 @@ export class WhatsappService implements OnModuleInit {
           this.logger.log('🚀 WhatsApp Baileys Engine connected successfully! Ready for 100% free messaging.');
         }
       });
+
+      // 2-Way Message Router: Handle incoming WhatsApp messages from customers vs owner
+      this.sock.ev.on('messages.upsert', async (m: any) => {
+        if (!m.messages || m.messages.length === 0) return;
+        const msg = m.messages[0];
+        if (msg.key.fromMe) return;
+
+        const senderJid = msg.key.remoteJid ?? '';
+        const bodyText = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
+        const cleanSenderPhone = senderJid.replace('@s.whatsapp.net', '');
+        const cleanOwnerPhone = this.ownerPhone.replace('whatsapp:', '').replace('+', '');
+
+        // 1. Message from Owner (061 399 1212) -> Process Approval Decision
+        if (cleanSenderPhone === cleanOwnerPhone) {
+          const command = bodyText.trim().toUpperCase();
+          if (command.startsWith('APPROVE') || command.startsWith('REJECT')) {
+            const decision = command.startsWith('APPROVE') ? 'approve' : 'reject';
+            this.logger.log(`Received WhatsApp decision from owner (${this.ownerPhone}): ${decision}`);
+            const pendingList = await this.directorService?.listApprovals('pending');
+            if (pendingList && pendingList.length > 0) {
+              await this.directorService?.decide(pendingList[0].id, decision, 'Decided via WhatsApp reply');
+              await this.sendMessage(this.ownerPhone, `✅ Action recorded: Approval ${pendingList[0].id} was ${decision}d.`);
+            } else {
+              await this.sendMessage(this.ownerPhone, `ℹ️ No pending approvals found in inbox.`);
+            }
+          }
+          return;
+        }
+
+        // 2. Message from Customer -> SAXI AI Customer Response & Owner Gate
+        this.logger.log(`Received incoming customer WhatsApp from ${senderJid}: "${bodyText}"`);
+        await this.handleCustomerMessage(senderJid, bodyText);
+      });
     } catch (error) {
       this.logger.error('Failed to initialize Baileys WhatsApp Engine:', error);
+    }
+  }
+
+  async handleCustomerMessage(customerJid: string, messageText: string) {
+    const isComplexOrQuote = messageText.toLowerCase().includes('quote') || messageText.toLowerCase().includes('pricing') || messageText.length > 120;
+
+    if (isComplexOrQuote) {
+      // Require Operations Director confirmation before confirming to customer
+      await this.sendOwnerApprovalAlert(
+        `Customer Request from ${customerJid}`,
+        `Customer message: "${messageText}"\n\nSAXI generated draft response requiring owner confirmation.`,
+      );
+      await this.sendMessage(customerJid, `Hello! Thank you for reaching out to SAXI. Your request is being reviewed by our team and we will respond shortly.`);
+    } else {
+      // SAXI autonomous instant reply for known FAQs
+      await this.sendMessage(customerJid, `Hello! Welcome to SAXI. We have received your message: "${messageText}". An AI agent is processing your request.`);
     }
   }
 
