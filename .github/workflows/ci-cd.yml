@@ -14,17 +14,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
-      - name: Run Unit & Integration Tests (90+ tests across 21 suites)
-        run: npm test --workspaces --if-present
+      - name: Run Unit & Integration Tests (90+ tests across 22 suites)
+        run: npm test --workspaces --if-present -- --forceExit --detectOpenHandles --maxWorkers=2
 
       - name: Build Production Bundles (all 4 packages)
         run: npm run build --workspaces --if-present
