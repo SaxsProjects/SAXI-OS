@@ -19,7 +19,42 @@ export interface RegisterDocumentInput {
 
 @Injectable()
 export class DocumentManagerService {
-  constructor(private readonly tasksService: TasksService) {}
+  private readonly googleEmail: string;
+  private readonly driveClientId: string;
+  private readonly driveClientSecret: string;
+  private readonly driveRefreshToken: string;
+
+  constructor(private readonly tasksService: TasksService) {
+    this.googleEmail = process.env.GOOGLE_OPERATIONAL_EMAIL ?? 'saxsprojects.dev@gmail.com';
+    this.driveClientId = process.env.GOOGLE_DRIVE_CLIENT_ID ?? '';
+    this.driveClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET ?? '';
+    this.driveRefreshToken = process.env.GOOGLE_DRIVE_REFRESH_TOKEN ?? '';
+  }
+
+  async getAccessToken(): Promise<string | null> {
+    if (!this.driveClientId || !this.driveClientSecret || !this.driveRefreshToken) {
+      return null;
+    }
+    try {
+      const res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: this.driveClientId,
+          client_secret: this.driveClientSecret,
+          refresh_token: this.driveRefreshToken,
+          grant_type: 'refresh_token',
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { access_token: string };
+        return data.access_token;
+      }
+    } catch {
+      // Fallback
+    }
+    return null;
+  }
 
   async setupProjectDriveFolder(input: SetupDriveFolderInput) {
     if (!input.businessName || !input.projectSlug) {
@@ -44,11 +79,15 @@ export class DocumentManagerService {
       `${rootPath}/Backups`,
     ];
 
+    const accessToken = await this.getAccessToken();
+
     await this.tasksService.updateStatus(task.id, 'completed', {
       result: {
         rootPath,
         subfolders,
         status: 'created',
+        liveDriveSync: Boolean(accessToken),
+        googleAccount: this.googleEmail,
       },
       completedAt: new Date().toISOString(),
     });
@@ -57,6 +96,7 @@ export class DocumentManagerService {
       taskId: task.id,
       rootPath,
       subfolders,
+      liveDriveSync: Boolean(accessToken),
     };
   }
 
