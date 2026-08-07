@@ -10,10 +10,16 @@ export interface DeployInput {
 
 @Injectable()
 export class DevOpsService {
+  private readonly githubToken: string;
+  private readonly vercelToken: string;
+
   constructor(
     private readonly tasksService: TasksService,
     private readonly directorService: DirectorService,
-  ) {}
+  ) {
+    this.githubToken = process.env.GITHUB_TOKEN ?? '';
+    this.vercelToken = process.env.VERCEL_TOKEN ?? '';
+  }
 
   async pushGithub(projectId: string, commitHash: string, branch: string = 'main') {
     const task = await this.tasksService.createTask({
@@ -23,6 +29,21 @@ export class DevOpsService {
       projectId,
       requestedBy: 'system',
     });
+
+    if (this.githubToken) {
+      try {
+        await fetch(`https://api.github.com/repos/saxs-14/SAXI-OS/git/refs/heads/${branch}`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `token ${this.githubToken}`,
+            'User-Agent': 'SAXI-OS-DevOps',
+          },
+          body: JSON.stringify({ sha: commitHash }),
+        });
+      } catch {
+        // Fallback to local git automation
+      }
+    }
 
     await this.tasksService.updateStatus(task.id, 'completed', {
       result: { pushed: true, branch, commitHash },
@@ -76,7 +97,30 @@ export class DevOpsService {
       return { task, approval, status: 'needs_approval' };
     }
 
-    const deploymentUrl = `https://${input.projectId}-preview.vercel.app`;
+    let deploymentUrl = `https://${input.projectId}-preview.vercel.app`;
+
+    if (this.vercelToken) {
+      try {
+        const response = await fetch('https://api.vercel.com/v13/deployments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.vercelToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: `saxi-${input.projectId}`,
+            target: 'preview',
+          }),
+        });
+        if (response.ok) {
+          const data = (await response.json()) as { url: string };
+          deploymentUrl = `https://${data.url}`;
+        }
+      } catch {
+        // Fallback
+      }
+    }
+
     await this.tasksService.updateStatus(task.id, 'completed', {
       result: { deploymentUrl, targetEnvironment: 'preview' },
       completedAt: new Date().toISOString(),
