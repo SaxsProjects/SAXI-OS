@@ -5,7 +5,9 @@ export type TaskCategory =
   | 'code_reasoning'
   | 'structured_extraction'
   | 'voice_transcription'
-  | 'voice_synthesis';
+  | 'voice_synthesis'
+  | 'image_generation'
+  | 'video_generation';
 
 export interface ModelChoice {
   provider: ModelProvider;
@@ -33,6 +35,12 @@ export function routeTask(input: RouteTaskInput): ModelChoice {
   }
   if (input.category === 'voice_synthesis') {
     return { provider: 'ollama', model: 'piper', requiresApproval: false };
+  }
+  if (input.category === 'image_generation') {
+    return { provider: 'ollama', model: 'stable-diffusion-xl', requiresApproval: false };
+  }
+  if (input.category === 'video_generation') {
+    return { provider: 'ollama', model: 'animatediff-v3', requiresApproval: true };
   }
 
   const shouldEscalate =
