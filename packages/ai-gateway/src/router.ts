@@ -39,8 +39,9 @@ export function routeTask(input: RouteTaskInput): ModelChoice {
     input.complexity === 'high' || (input.localFailureCount ?? 0) >= 2;
 
   if (shouldEscalate) {
-    return { provider: 'openrouter', model: 'openrouter/auto', requiresApproval: true };
+    return { provider: 'openrouter', model: 'meta-llama/llama-3.3-70b-instruct:free', requiresApproval: true };
   }
 
   return LOCAL_ROUTING_TABLE[input.category];
 }
+
