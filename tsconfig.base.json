@@ -13,7 +13,10 @@
     "strict": true,
     "resolveJsonModule": true,
     "baseUrl": ".",
+    "paths": {
+      "@saxi-os/agent-contracts": ["packages/agent-contracts/src/index.ts"],
+      "@saxi-os/ai-gateway": ["packages/ai-gateway/src/index.ts"]
+    },
     "types": ["jest", "node"]
   }
-
 }

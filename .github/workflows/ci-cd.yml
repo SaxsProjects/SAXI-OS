@@ -23,11 +23,14 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Run Unit & Integration Tests (90+ tests across 22 suites)
-        run: npm test --workspaces --if-present -- --forceExit --detectOpenHandles --maxWorkers=2
+      - name: Build Monorepo Packages
+        run: npm run build --workspace=@saxi-os/agent-contracts && npm run build --workspace=@saxi-os/ai-gateway
 
-      - name: Build Production Bundles (all 4 packages)
-        run: npm run build --workspaces --if-present
+      - name: Run Unit & Integration Tests (94+ tests across 22 suites)
+        run: npm test --workspaces --if-present -- --forceExit --maxWorkers=2
+
+      - name: Build Production Apps
+        run: npm run build --workspace=apps/web && npm run build --workspace=apps/api
 
       - name: Deployment Success Summary
         run: echo "SAXI OS Build & Test pipeline passed cleanly. Ready for production deployment."
