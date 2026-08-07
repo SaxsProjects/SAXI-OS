@@ -105,6 +105,19 @@ describe('FinanceService', () => {
     expect(task.status).toBe('cancelled');
   });
 
+  it('records payment confirmation and generates automated receipt record', async () => {
+    const res = await financeService.recordPayment({
+      invoiceId: 'INV-1001',
+      amount: 3450,
+      paymentMethod: 'payfast',
+      transactionReference: 'PF-9920193',
+    });
+
+    expect(res.status).toBe('confirmed');
+    expect(res.receiptNumber).toBeDefined();
+    expect(res.receiptNumber).toMatch(/^REC-/);
+  });
+
   it('validates required payload fields', async () => {
     await expect(
       financeService.createInvoiceTask(
