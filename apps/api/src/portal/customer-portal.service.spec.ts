@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { UnauthorizedException } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { CustomerPortalModule } from './customer-portal.module';
 import { CustomerPortalService } from './customer-portal.service';
@@ -26,9 +27,15 @@ describe('CustomerPortalService', () => {
     expect(res.qrCodeUrl).toContain('svg');
   });
 
-  it('fetches portal timeline overview for project', async () => {
-    const overview = await portalService.getPortalOverview('proj-501');
-    expect(overview.projectId).toBe('proj-501');
+  it('fetches portal timeline overview for project with valid token', async () => {
+    const overview = await portalService.getPortalOverview('proj-1001', 'token-saxi-secret-1001');
+    expect(overview.projectId).toBe('proj-1001');
     expect(overview.milestones.length).toBeGreaterThan(0);
+  });
+
+  it('rejects unauthorized access without valid token', async () => {
+    await expect(portalService.getPortalOverview('proj-1001', 'invalid-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 });

@@ -47,7 +47,8 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
     setErrorMessage('');
 
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const effectiveToken = accessToken || (urlParams ? urlParams.get('token') : null);
+    const queryToken = urlParams ? urlParams.get('token') : null;
+    const effectiveToken = accessToken || queryToken || '';
 
     try {
       const url = effectiveToken
@@ -59,7 +60,7 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
       if (!res.ok) {
         if (res.status === 401) {
           setIsAuthorized(false);
-          throw new Error('Security token required. Please use the direct link sent to your WhatsApp or Email.');
+          throw new Error('Security Access Token required. Please click the direct magic link sent to your WhatsApp or Email.');
         }
         throw new Error('Project portal not found.');
       }
@@ -119,14 +120,14 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
             Verifying secure project access...
           </div>
         ) : isAuthorized === false ? (
-          <div className="max-w-md mx-auto glass-panel p-8 rounded-3xl space-y-6 text-center border-amber-500/30">
+          <div className="max-w-md mx-auto glass-panel p-8 rounded-3xl space-y-6 text-center border-amber-500/30 shadow-2xl">
             <div className="w-14 h-14 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-center text-amber-400 mx-auto text-2xl">
               🔒
             </div>
             <div>
-              <h3 className="text-xl font-extrabold text-white">Client Portal Access Verification</h3>
-              <p className="text-xs text-gray-400 mt-2">
-                This project portal is private. To access your project details, please paste your <strong>Security Access Token</strong> or click the direct link sent to your WhatsApp/Email.
+              <h3 className="text-xl font-extrabold text-white">Client Portal Access Guard</h3>
+              <p className="text-xs text-gray-400 mt-2 leading-relaxed">
+                This project portal is private. To access your project deliverables, please enter your <strong>Security Access Token</strong> or click the magic link sent to your WhatsApp or Email.
               </p>
             </div>
 
@@ -135,7 +136,7 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
                 type="text"
                 value={inputToken}
                 onChange={(e) => setInputToken(e.target.value)}
-                placeholder="Paste Access Token e.g. token-saxi-secret-1001"
+                placeholder="Enter Access Token e.g. token-saxi-secret-1001"
                 className="w-full bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 outline-none focus:border-indigo-500 font-mono"
                 required
               />
@@ -143,7 +144,7 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
                 type="submit"
                 className="w-full gradient-btn text-white text-xs font-bold py-3 rounded-xl shadow-lg"
               >
-                Verify & Access Portal
+                Unlock Private Client Portal
               </button>
             </form>
 

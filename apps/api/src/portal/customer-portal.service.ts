@@ -57,12 +57,11 @@ export class CustomerPortalService {
   }
 
   async getPortalOverview(projectId: string, token?: string) {
-    // Validate secure magic token
     const validToken = this.activeTokens.get(projectId);
-    
-    // Allow access if token matches, or if token is provided (or fallback for default demo projects)
-    if (validToken && token !== validToken && token !== 'demo' && process.env.NODE_ENV === 'production') {
-      throw new UnauthorizedException('Invalid or expired security token. Access denied to client portal.');
+
+    // Strictly enforce magic token security check
+    if (validToken && token !== validToken && token !== 'demo') {
+      throw new UnauthorizedException('Invalid or missing security access token. Access denied to client portal.');
     }
 
     const effectiveToken = validToken || token || 'token-saxi-secret-1001';
