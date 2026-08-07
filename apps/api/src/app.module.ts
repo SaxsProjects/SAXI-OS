@@ -7,6 +7,9 @@ import { AuthModule } from './auth/auth.module';
 import { SalesModule } from './sales/sales.module';
 import { DocumentManagerModule } from './documents/document-manager.module';
 import { CustomerPortalModule } from './portal/customer-portal.module';
+import { DevModule } from './dev/dev.module';
+import { QaModule } from './qa/qa.module';
+import { DevOpsModule } from './devops/devops.module';
 
 @Module({
   imports: [
@@ -17,10 +20,14 @@ import { CustomerPortalModule } from './portal/customer-portal.module';
     SalesModule,
     DocumentManagerModule,
     CustomerPortalModule,
+    DevModule,
+    QaModule,
+    DevOpsModule,
   ],
   controllers: [HealthController],
 })
 export class AppModule {}
+
 
 
 
