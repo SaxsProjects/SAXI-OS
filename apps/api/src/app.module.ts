@@ -4,11 +4,23 @@ import { AgentsModule } from './agents/agents.module';
 import { DirectorModule } from './director/director.module';
 import { FinanceModule } from './finance/finance.module';
 import { AuthModule } from './auth/auth.module';
+import { SalesModule } from './sales/sales.module';
+import { DocumentManagerModule } from './documents/document-manager.module';
+import { CustomerPortalModule } from './portal/customer-portal.module';
 
 @Module({
-  imports: [AgentsModule, DirectorModule, FinanceModule, AuthModule],
+  imports: [
+    AgentsModule,
+    DirectorModule,
+    FinanceModule,
+    AuthModule,
+    SalesModule,
+    DocumentManagerModule,
+    CustomerPortalModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}
+
 
 
