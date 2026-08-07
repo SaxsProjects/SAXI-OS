@@ -10,12 +10,14 @@ export class WhatsappService implements OnModuleInit {
   private isConnected = false;
   private qrCodeString: string | null = null;
   private readonly ownerPhone: string;
+  private readonly businessPhone: string;
 
   constructor(
     @Inject(forwardRef(() => DirectorService))
     private readonly directorService?: DirectorService,
   ) {
-    this.ownerPhone = process.env.OWNER_WHATSAPP_TO ?? 'whatsapp:+27613991212';
+    this.ownerPhone = process.env.OWNER_WHATSAPP_TO ?? 'whatsapp:+27714135824';
+    this.businessPhone = process.env.BUSINESS_WHATSAPP_NUMBER ?? 'whatsapp:+27613991212';
   }
 
   async onModuleInit() {
@@ -46,7 +48,7 @@ export class WhatsappService implements OnModuleInit {
 
         if (qr) {
           this.qrCodeString = qr;
-          this.logger.log('Scan the QR code below using WhatsApp on your phone (061 399 1212):');
+          this.logger.log(`Scan the QR code below using WhatsApp on your Business Phone (${this.businessPhone}):`);
           qrcode.generate(qr, { small: true });
         }
 
@@ -61,7 +63,7 @@ export class WhatsappService implements OnModuleInit {
         } else if (connection === 'open') {
           this.isConnected = true;
           this.qrCodeString = null;
-          this.logger.log('🚀 WhatsApp Baileys Engine connected successfully! Ready for 100% free messaging.');
+          this.logger.log(`🚀 WhatsApp Baileys Engine connected on Business Account (${this.businessPhone})! Owner alerts will route to (${this.ownerPhone}).`);
         }
       });
 
@@ -76,12 +78,12 @@ export class WhatsappService implements OnModuleInit {
         const cleanSenderPhone = senderJid.replace('@s.whatsapp.net', '');
         const cleanOwnerPhone = this.ownerPhone.replace('whatsapp:', '').replace('+', '');
 
-        // 1. Message from Owner (061 399 1212) -> Process Approval Decision
+        // 1. Message from Owner Personal Phone (071 413 5824) -> Process Approval Decision
         if (cleanSenderPhone === cleanOwnerPhone) {
           const command = bodyText.trim().toUpperCase();
           if (command.startsWith('APPROVE') || command.startsWith('REJECT')) {
             const decision = command.startsWith('APPROVE') ? 'approve' : 'reject';
-            this.logger.log(`Received WhatsApp decision from owner (${this.ownerPhone}): ${decision}`);
+            this.logger.log(`Received WhatsApp decision from owner personal phone (${this.ownerPhone}): ${decision}`);
             const pendingList = await this.directorService?.listApprovals('pending');
             if (pendingList && pendingList.length > 0) {
               await this.directorService?.decide(pendingList[0].id, decision, 'Decided via WhatsApp reply');
@@ -93,8 +95,8 @@ export class WhatsappService implements OnModuleInit {
           return;
         }
 
-        // 2. Message from Customer -> SAXI AI Customer Response & Owner Gate
-        this.logger.log(`Received incoming customer WhatsApp from ${senderJid}: "${bodyText}"`);
+        // 2. Message from Customer on Business Account (061 399 1212) -> SAXI AI Customer Response & Owner Gate
+        this.logger.log(`Received incoming customer WhatsApp on Business Account from ${senderJid}: "${bodyText}"`);
         await this.handleCustomerMessage(senderJid, bodyText);
       });
     } catch (error) {
