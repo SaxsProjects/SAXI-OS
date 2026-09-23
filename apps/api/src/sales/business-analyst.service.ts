@@ -38,8 +38,8 @@ export class BusinessAnalystService {
       goals: input.goals,
       targetAudience: input.targetAudience,
       budget: input.budget ?? null,
-      timeline: input.timeline ?? '4 weeks',
-      style: input.stylePreference ?? 'modern',
+      timeline: input.timeline ?? null,
+      style: input.stylePreference ?? null,
       referenceSites: input.referenceSites ?? [],
       rawInterview: input,
       createdAt: new Date().toISOString(),
@@ -56,17 +56,9 @@ export class BusinessAnalystService {
 
     const srs = {
       title: `Software Requirements Specification — ${input.businessName}`,
-      functionalRequirements: [
-        'Responsive web application layout',
-        'Owner administration dashboard',
-        'Customer project portal access',
-        'Invoice and quote tracking',
-      ],
-      nonFunctionalRequirements: [
-        'Page load time < 2.0s',
-        'WCAG AA Accessibility compliance',
-        'TLS 1.3 Encryption',
-      ],
+      functionalRequirements: ['Responsive web application layout', 'Owner administration dashboard', 'Customer project portal access', 'Invoice and quote tracking'],
+      nonFunctionalRequirements: ['Responsive design', 'Accessibility target to be verified during QA', 'Transport security to be enforced by deployment configuration'],
+      status: 'draft — requires customer validation and technical review',
     };
 
     await this.tasksService.updateStatus(task.id, 'completed', {
