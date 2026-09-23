@@ -12,6 +12,17 @@ export const users = coreSchema.table('users', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const auditLog = coreSchema.table('audit_log', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  actorType: text('actor_type').notNull(),
+  actorId: text('actor_id').notNull(),
+  action: text('action').notNull(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  metadata: jsonb('metadata').default(sql`'{}'::jsonb`),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const customers = coreSchema.table('customers', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   businessName: text('business_name').notNull(),
