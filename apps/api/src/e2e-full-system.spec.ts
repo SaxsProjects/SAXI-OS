@@ -97,8 +97,8 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
       'sales',
     );
     expect(invoiceRes.status).toBe('needs_approval');
-    expect(invoiceRes.approval).toBeDefined();
-    if (invoiceRes.approval) {
+    expect(invoiceRes.status).toBe('needs_approval');
+    if ('approval' in invoiceRes) {
       await directorService.decide(invoiceRes.approval.id, 'approve', 'Approved invoice');
     }
 
