@@ -12,6 +12,7 @@ import { QaModule } from './qa/qa.module';
 import { DevOpsModule } from './devops/devops.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { IntelligenceModule } from './intelligence/intelligence.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { IntelligenceModule } from './intelligence/intelligence.module';
     DevOpsModule,
     MarketingModule,
     IntelligenceModule,
+    AuditModule,
   ],
   controllers: [HealthController],
 })
