@@ -10,7 +10,6 @@ export class DirectorService {
   private readonly twilioAccountSid: string;
   private readonly twilioAuthToken: string;
   private readonly twilioWhatsappFrom: string;
-  private readonly ownerPhone: string;
 
   constructor(
     @Inject(APPROVALS_REPOSITORY) private readonly approvals: ApprovalsRepository,
@@ -21,7 +20,6 @@ export class DirectorService {
     this.twilioAccountSid = process.env.TWILIO_ACCOUNT_SID ?? '';
     this.twilioAuthToken = process.env.TWILIO_AUTH_TOKEN ?? '';
     this.twilioWhatsappFrom = process.env.TWILIO_WHATSAPP_FROM ?? 'whatsapp:+14155238886';
-    this.ownerPhone = process.env.OWNER_WHATSAPP_TO ?? 'whatsapp:+27613991212';
   }
 
   listAgents() {
@@ -41,11 +39,14 @@ export class DirectorService {
     }
 
     try {
-      const url = `https://api.twilio.com/2010-04-01/Accounts/${this.twilioAccountSid}/Messages.json`;
+      const ownerPhone = process.env.OWNER_WHATSAPP_TO ?? '';
+    if (!ownerPhone) return { sent: false, reason: 'OWNER_WHATSAPP_TO is not configured' };
+
+    const url = `https://api.twilio.com/2010-04-01/Accounts/${this.twilioAccountSid}/Messages.json`;
       const auth = Buffer.from(`${this.twilioAccountSid}:${this.twilioAuthToken}`).toString('base64');
       const body = new URLSearchParams({
         From: this.twilioWhatsappFrom,
-        To: this.ownerPhone,
+        To: ownerPhone,
         Body: `🚨 *SAXI OS Approval Required*\n\n*${title}*\n${summary}\n\nApprove via SAXI OS Dashboard.`,
       });
 
