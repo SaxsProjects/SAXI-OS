@@ -12,8 +12,8 @@ export interface GenerateResult { text: string; model: string; provider: ModelPr
 export interface AiGatewayClient { generate(input: GenerateInput): Promise<GenerateResult>; }
 
 export class HttpAiGatewayClient implements AiGatewayClient {
-  private readonly defaultOpenRouterApiKey = process.env.OPENROUTER_API_KEY ?? '';
-  private readonly defaultOllamaBaseUrl = process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434';
+  private defaultOpenRouterApiKey = process.env.OPENROUTER_API_KEY ?? '';
+  private defaultOllamaBaseUrl = process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434';
 
   constructor(openRouterApiKey?: string, ollamaBaseUrl?: string) {
     if (openRouterApiKey) this.defaultOpenRouterApiKey = openRouterApiKey;
