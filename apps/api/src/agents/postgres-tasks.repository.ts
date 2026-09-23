@@ -47,6 +47,33 @@ export class PostgresTasksRepository implements TasksRepository {
     return result.rows.map((row) => this.map(row));
   }
 
+  async claimNext(agentKey?: AgentKey): Promise<Task | null> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT * FROM agents.tasks
+         WHERE status = 'queued' AND ($1::text IS NULL OR agent_key = $1)
+         ORDER BY priority ASC, created_at ASC
+         FOR UPDATE SKIP LOCKED LIMIT 1`,
+        [agentKey ?? null],
+      );
+      if (!result.rows[0]) { await client.query('COMMIT'); return null; }
+      const updated = await client.query(
+        `UPDATE agents.tasks SET status = 'running', started_at = COALESCE(started_at, now())
+         WHERE id = $1 RETURNING *`,
+        [result.rows[0].id],
+      );
+      await client.query('COMMIT');
+      return this.map(updated.rows[0]);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async updateStatus(id: string, status: TaskStatus, patch?: Partial<Pick<Task, 'result' | 'error' | 'startedAt' | 'completedAt'>>): Promise<Task> {
     const result = await this.pool.query(
       `UPDATE agents.tasks
