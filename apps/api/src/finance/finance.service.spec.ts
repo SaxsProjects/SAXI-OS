@@ -29,7 +29,8 @@ describe('FinanceService', () => {
   it('routes an invoice >= ZAR 5000 through owner approval', async () => {
     const result = await financeService.createInvoiceTask({ projectId: 'proj-102', invoiceNumber: 'INV-1002', type: 'final', subtotal: 10000, tax: 1500, total: 11500 }, 'sales-agent');
     expect(result.status).toBe('needs_approval');
-    await directorService.decide(result.approval!.id, 'approve', 'Approved by owner');
+    if (!('approval' in result)) throw new Error('Expected owner approval for high-value invoice');
+    await directorService.decide(result.approval.id, 'approve', 'Approved by owner');
     expect((await tasksService.getTask('finance', result.task.id)).status).toBe('queued');
   });
 
