@@ -13,21 +13,10 @@ export class AnalyticsService {
       requestedBy: 'system',
     });
 
-    const report = {
-      period,
-      totalRevenue: 245000.0,
-      mrr: 85000.0,
-      arr: 1020000.0,
-      activeProjectsCount: 14,
-      currency: 'ZAR',
-      generatedAt: new Date().toISOString(),
-    };
-
-    await this.tasksService.updateStatus(task.id, 'completed', {
-      result: report,
+    await this.tasksService.updateStatus(task.id, 'failed', {
+      error: 'Revenue reporting requires real persisted finance data and is not yet wired to the commerce ledger.',
       completedAt: new Date().toISOString(),
     });
-
-    return { taskId: task.id, report };
+    return { taskId: task.id, status: 'not_available', message: 'No verified finance dataset is connected.' };
   }
 }
