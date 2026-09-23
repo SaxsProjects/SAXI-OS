@@ -3,8 +3,8 @@
 import { useState } from 'react';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('owner@saxi.co.za');
-  const [password, setPassword] = useState('OwnerPass123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,7 +37,7 @@ export default function LoginPage() {
       }, 1000);
     } catch (err: any) {
       setIsSuccess(false);
-      setStatusMessage(err.message || 'Connection failed to API server at http://localhost:3001');
+      setStatusMessage(err.message || 'Connection failed to the SAXI OS API.');
     } finally {
       setIsLoading(false);
     }
@@ -56,50 +56,25 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-              Email Address
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Email Address</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
               className="w-full bg-gray-900/80 border border-gray-700/80 focus:border-indigo-500 rounded-xl px-4 py-3 text-white placeholder-gray-500 outline-none transition"
-              placeholder="owner@saxi.co.za"
-              required
-            />
+              placeholder="you@example.com" required autoComplete="username" />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-              Password
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Password</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-gray-900/80 border border-gray-700/80 focus:border-indigo-500 rounded-xl px-4 py-3 text-white placeholder-gray-500 outline-none transition"
-              placeholder="••••••••"
-              required
-            />
+              placeholder="••••••••" required autoComplete="current-password" />
           </div>
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full gradient-btn text-white font-bold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-indigo-500/25 transition duration-200 disabled:opacity-50"
-          >
+          <button type="submit" disabled={isLoading}
+            className="w-full gradient-btn text-white font-bold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-indigo-500/25 transition duration-200 disabled:opacity-50">
             {isLoading ? 'Authenticating...' : 'Sign In to SAXI OS'}
           </button>
         </form>
 
         {statusMessage && (
-          <div
-            className={`mt-6 p-4 rounded-xl text-xs font-mono border ${
-              isSuccess
-                ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-950/40 border-rose-500/30 text-rose-300'
-            }`}
-          >
+          <div className={`mt-6 p-4 rounded-xl text-xs font-mono border ${isSuccess ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300' : 'bg-rose-950/40 border-rose-500/30 text-rose-300'}`}>
             {statusMessage}
           </div>
         )}
