@@ -66,6 +66,10 @@ export interface Task {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  attemptCount?: number;
+  lastAttemptAt?: string | null;
+  lockedBy?: string | null;
+  lockedUntil?: string | null;
 }
 
 export interface Approval {
