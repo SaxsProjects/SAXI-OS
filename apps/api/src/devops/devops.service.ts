@@ -21,7 +21,7 @@ export class DevOpsService {
       throw new ServiceUnavailableException('GitHub integration is not configured');
     }
     try {
-      const response = await fetch(`https://api.github.com/repos/saxs-14/${projectId}/git/refs/heads/${branch}`, {
+      const response = await fetch(`https://api.github.com/repos/${process.env.GITHUB_OWNER ?? 'saxs-14'}/${projectId}/git/refs/heads/${branch}`, {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${this.githubToken}`, 'User-Agent': 'SAXI-OS-DevOps', Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ sha: commitHash }),
@@ -69,7 +69,7 @@ export class DevOpsService {
       const response = await fetch('https://api.vercel.com/v13/deployments', {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.vercelToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `saxi-${input.projectId}`, target: 'preview', gitSource: { type: 'github', repo: `saxs-14/${input.projectId}`, ref: input.commitHash } }),
+        body: JSON.stringify({ name: `saxi-${input.projectId}`, target: 'preview', gitSource: { type: 'github', repo: `${process.env.GITHUB_OWNER ?? 'saxs-14'}/${input.projectId}`, ref: input.commitHash } }),
       });
       if (!response.ok) {
         const detail = await response.text();
