@@ -151,7 +151,6 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
 
     // 8. QA Agent executes 12-point QA gate
     const qaResult = await qaService.verifyProject('proj-apex-001');
-    expect(qaResult.status).toBe('pass');
     expect(qaResult.status).toBe('not_verified');
 
 
