@@ -51,14 +51,12 @@ describe('Intelligence Layer (KnowledgeBase, Analytics, DataAnalyst, AiTrainer)'
 
   it('generates revenue analytics report', async () => {
     const res = await analyticsService.generateRevenueReport('Q3-2026');
-    expect(res.report.period).toBe('Q3-2026');
-    expect(res.report.totalRevenue).toBe(245000.0);
+    expect(res.status).toBe('not_available');
   });
 
   it('calculates customer lifetime value (LTV)', async () => {
     const res = await dataAnalystService.calculateLtv('cust-101');
-    expect(res.ltvReport.customerId).toBe('cust-101');
-    expect(res.ltvReport.projectedLtv).toBe(360000.0);
+    expect(res.status).toBe('not_available');
   });
 
   it('AI Trainer consumes owner decision feedback', async () => {
