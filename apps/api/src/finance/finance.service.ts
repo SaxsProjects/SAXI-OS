@@ -49,23 +49,23 @@ export class FinanceService {
 
   async createInvoiceTask(payload: CreateInvoicePayload, requestedBy: string) {
     if (!payload.projectId || !payload.invoiceNumber || payload.total === undefined) throw new BadRequestException('projectId, invoiceNumber, and total are required');
-    const payfastUrl = this.generatePayFastUrl(payload.total, `Invoice ${payload.invoiceNumber}`, `SAXS Projects Invoice ${payload.invoiceNumber}`);
-    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_invoice', payload: { ...payload, payfastUrl } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
+    const payfastUrl = this.payfastMerchantId ? this.generatePayFastUrl(payload.total, `Invoice ${payload.invoiceNumber}`, `SAXS Projects Invoice ${payload.invoiceNumber}`) : undefined;
+    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_invoice', payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
     if (payload.total >= 5000) {
       const approval = await this.directorService.requestApproval({
         taskId: task.id, agentKey: 'finance', title: `Approve Invoice ${payload.invoiceNumber} (ZAR ${payload.total.toFixed(2)})`,
         summary: `Invoice for project ${payload.projectId} total ZAR ${payload.total.toFixed(2)} requires owner approval before sending.`,
-        payload: { ...payload, payfastUrl } as unknown as Record<string, unknown>, notifyChannel: 'whatsapp',
+        payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, notifyChannel: 'whatsapp',
       });
-      return { task, approval, status: 'needs_approval', payfastUrl };
+      return { task, approval, status: 'needs_approval', ...(payfastUrl ? { payfastUrl } : {}) };
     }
-    return { task, status: 'queued', payfastUrl };
+    return { task, status: 'queued', ...(payfastUrl ? { payfastUrl } : {}) };
   }
 
   async createQuoteTask(payload: CreateQuotePayload, requestedBy: string) {
     if (!payload.projectId || !payload.quoteNumber || payload.total === undefined) throw new BadRequestException('projectId, quoteNumber, and total are required');
-    const payfastUrl = this.generatePayFastUrl(payload.total, `Quotation ${payload.quoteNumber}`, `SAXS Projects Quotation ${payload.quoteNumber}`);
-    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_quotation', payload: { ...payload, payfastUrl } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
+    const payfastUrl = this.payfastMerchantId ? this.generatePayFastUrl(payload.total, `Quotation ${payload.quoteNumber}`, `SAXS Projects Quotation ${payload.quoteNumber}`) : undefined;
+    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_quotation', payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
     const approval = await this.directorService.requestApproval({
       taskId: task.id, agentKey: 'finance', title: `Approve Quotation ${payload.quoteNumber} (ZAR ${payload.total.toFixed(2)})`,
       summary: `Quotation for project ${payload.projectId} total ZAR ${payload.total.toFixed(2)} requires owner approval before sending.`,
