@@ -22,6 +22,10 @@ export class PostgresTasksRepository implements TasksRepository {
       createdAt: new Date(row.created_at).toISOString(),
       startedAt: row.started_at ? new Date(row.started_at).toISOString() : null,
       completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
+      attemptCount: Number(row.attempt_count ?? 0),
+      lastAttemptAt: row.last_attempt_at ? new Date(row.last_attempt_at).toISOString() : null,
+      lockedBy: row.locked_by ?? null,
+      lockedUntil: row.locked_until ? new Date(row.locked_until).toISOString() : null,
     };
   }
 
