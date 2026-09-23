@@ -14,21 +14,14 @@ export class TestingService {
       requestedBy: 'qa',
     });
 
-    const testResults = {
-      projectId,
-      suiteType,
-      passed: true,
-      totalTests: 15,
-      failedTests: 0,
-      executionTimeMs: 1250,
-      timestamp: new Date().toISOString(),
-    };
-
-    await this.tasksService.updateStatus(task.id, 'completed', {
-      result: testResults,
+    await this.tasksService.updateStatus(task.id, 'failed', {
+      error: `No real ${suiteType} test executor is configured. SAXI-OS will not fabricate test results.`,
       completedAt: new Date().toISOString(),
     });
-
-    return { taskId: task.id, testResults };
+    return {
+      taskId: task.id,
+      status: 'failed',
+      message: 'A real test runner is required before test results can be reported.',
+    };
   }
 }
