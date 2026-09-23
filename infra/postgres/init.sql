@@ -376,3 +376,21 @@ on conflict (key) do update set
   capabilities = excluded.capabilities,
   status = excluded.status;
 
+-- Keep the database registry aligned with the typed agent contract.
+insert into agents.agent_registry (key, name, department, description, capabilities, status) values
+('operations-director', 'Operations Director', 'core', 'Routes tasks, resolves approvals, and audits permissions', '["route_task","resolve_approval","audit_permissions"]'::jsonb, 'active'),
+('project-manager', 'Project Manager Agent', 'development', 'Creates projects, assigns tasks, and tracks milestones', '["create_project","assign_task","track_milestone","update_progress"]'::jsonb, 'active'),
+('customer-success', 'Customer Success Agent', 'sales', 'Handles customer follow-up and satisfaction workflows', '["answer_customer","track_satisfaction","schedule_followup"]'::jsonb, 'active'),
+('testing', 'Testing Agent', 'development', 'Runs automated unit, integration, browser, accessibility, performance, security, SEO, and regression tests', '["run_unit_tests","run_integration_tests","run_playwright","run_accessibility_audit","run_performance_audit","run_security_scan","run_seo_audit","run_regression_suite"]'::jsonb, 'active'),
+('website', 'Website Agent', 'operations', 'Manages SAXS Projects website content and hosting workflows', '["update_portfolio","update_services","update_testimonials","update_pricing","update_blog"]'::jsonb, 'active'),
+('support', 'Support Agent', 'operations', 'Handles customer support channels', '["handle_email","handle_whatsapp","handle_messenger","handle_website_chat"]'::jsonb, 'active'),
+('security', 'Security Agent', 'operations', 'Manages secrets, permissions, audit review, and threat detection', '["scan_secrets","audit_permissions","review_audit_log","detect_threat"]'::jsonb, 'active'),
+('research', 'Research Agent', 'analytics', 'Performs competitor, pricing, trend, and technology research', '["research_competitor","research_pricing","research_trend","research_technology"]'::jsonb, 'active'),
+('ui-ux-review', 'UI/UX Review Agent', 'development', 'Audits accessibility, design consistency, responsiveness, and visual quality', '["audit_accessibility","audit_spacing","audit_typography","audit_contrast","audit_responsiveness"]'::jsonb, 'active'),
+('knowledge-base', 'Knowledge Base Agent', 'operations', 'Manages verified company knowledge and policies', '["store_policy","store_service_info","store_pricing","store_template","store_faq","store_contract"]'::jsonb, 'active')
+on conflict (key) do update set
+  name = excluded.name,
+  department = excluded.department,
+  description = excluded.description,
+  capabilities = excluded.capabilities,
+  status = excluded.status;
