@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createHmac, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Pool } from 'pg';
+import { AuditService } from '../audit/audit.service';
 
 export interface LoginDto {
   email: string;
@@ -38,6 +39,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       passwordHash: process.env.STAFF_PASSWORD_HASH ?? '',
     },
   ];
+
+  constructor(private readonly audit?: AuditService) {}
 
   async onModuleInit() {
     if (!this.pool) return;
@@ -134,6 +137,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       iat: now, exp: now + 86400,
     })).toString('base64url');
     const signature = createHmac('sha256', this.jwtSecret).update(`${header}.${payload}`).digest('base64url');
+
+    await this.audit?.record({ actorType: 'user', actorId: user.id, action: 'auth.login', entityType: 'user', entityId: user.id, metadata: { email: user.email } });
 
     return {
       accessToken: `${header}.${payload}.${signature}`,
