@@ -13,6 +13,20 @@ create table core.users (
   created_at timestamptz not null default now()
 );
 
+create table core.leads (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid references core.customers(id) on delete set null,
+  contact_name text not null,
+  business_name text not null,
+  email text not null,
+  phone text,
+  service_interest text not null,
+  notes text,
+  status text not null default 'new' check (status in ('new','contacted','qualified','proposal','won','lost')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table core.customers (
   id uuid primary key default gen_random_uuid(),
   business_name text not null,
