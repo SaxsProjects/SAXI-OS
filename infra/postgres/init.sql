@@ -107,6 +107,7 @@ begin
 end;
 $;
 
+drop trigger if exists audit_log_immutable on core.audit_log;
 create trigger audit_log_immutable
 before update or delete on core.audit_log
 for each row execute function core.prevent_audit_log_mutation();
