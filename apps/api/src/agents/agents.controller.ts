@@ -29,6 +29,12 @@ export class AgentsController {
     return { taskId: task.id, status: task.status };
   }
 
+  @Post('tasks/claim')
+  async claimTask(@Param('agentKey') agentKey: AgentKey) {
+    const task = await this.tasksService.claimNext(agentKey);
+    return task ? { task, status: 'claimed' } : { task: null, status: 'empty' };
+  }
+
   @Get('tasks/:id')
   async getTask(@Param('agentKey') agentKey: AgentKey, @Param('id') id: string) {
     return this.tasksService.getTask(agentKey, id);
