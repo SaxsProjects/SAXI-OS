@@ -40,6 +40,8 @@ create table core.customers (
   updated_at timestamptz not null default now()
 );
 
+create unique index if not exists customers_email_unique on core.customers (lower(email)) where email is not null;
+
 create table core.customer_profiles (
   id uuid primary key default gen_random_uuid(),
   customer_id uuid not null references core.customers(id) on delete cascade,
