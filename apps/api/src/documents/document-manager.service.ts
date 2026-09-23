@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { TasksService } from '../agents/tasks.service';
 
 export interface SetupDriveFolderInput {
@@ -112,7 +112,7 @@ export class DocumentManagerService {
       id: documentId,
       source: input.source,
       title: input.title,
-      driveFileId: input.driveFileId ?? `drive-${documentId}`,
+      driveFileId: input.driveFileId,
       mimeType: input.mimeType ?? 'application/pdf',
       projectId: input.projectId ?? null,
       uploadedBy: input.uploadedBy ?? 'system',
@@ -123,9 +123,9 @@ export class DocumentManagerService {
       id: versionId,
       documentId,
       version: 1,
-      driveFileId: input.driveFileId ?? `drive-${documentId}`,
+      driveFileId: input.driveFileId,
       ocrText: input.ocrText ?? null,
-      checksum: 'sha256-mock-checksum',
+      checksum: input.ocrText ? createHash('sha256').update(input.ocrText, 'utf8').digest('hex') : null,
       createdAt: new Date().toISOString(),
     };
 
