@@ -20,15 +20,14 @@ describe('Qa & Testing Services', () => {
 
   it('runs individual test suite via TestingService', async () => {
     const res = await testingService.runTestSuite('proj-801', 'accessibility');
-    expect(res.testResults.passed).toBe(true);
-    expect(res.testResults.suiteType).toBe('accessibility');
+    expect(res.status).toBe('failed');
+    expect(res.message).toMatch(/real test runner/i);
   });
 
   it('enforces 12-point QA verification gate matching spec §13', async () => {
     const res = await qaService.verifyProject('proj-801');
-    expect(res.status).toBe('pass');
-    expect(res.criteriaChecks).toHaveLength(12);
-    expect(res.criteriaChecks.every((c) => c.status === 'pass')).toBe(true);
+    expect(res.status).toBe('not_verified');
+    expect(res.suites).toHaveLength(3);
   });
 
   it('validates projectId param', async () => {
