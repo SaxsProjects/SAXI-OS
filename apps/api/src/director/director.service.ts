@@ -3,6 +3,7 @@ import { AGENT_REGISTRY } from '@saxi-os/agent-contracts';
 import { TasksService } from '../agents/tasks.service';
 import { APPROVALS_REPOSITORY, ApprovalsRepository, CreateApprovalInput } from './approvals.repository';
 import { WhatsappService } from '../notifications/whatsapp.service';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class DirectorService {
@@ -15,6 +16,7 @@ export class DirectorService {
     @Inject(APPROVALS_REPOSITORY) private readonly approvals: ApprovalsRepository,
     private readonly tasksService: TasksService,
     @Optional() private readonly whatsappService?: WhatsappService,
+    private readonly audit?: AuditService,
   ) {
     this.twilioAccountSid = process.env.TWILIO_ACCOUNT_SID ?? '';
     this.twilioAuthToken = process.env.TWILIO_AUTH_TOKEN ?? '';
@@ -69,6 +71,7 @@ export class DirectorService {
 
   async requestApproval(input: CreateApprovalInput) {
     const approval = await this.approvals.create(input);
+    await this.audit?.record({ actorType: 'system', actorId: input.agentKey, action: 'approval.created', entityType: 'approval', entityId: approval.id, metadata: { taskId: input.taskId, title: input.title } });
     await this.tasksService.updateStatus(input.taskId, 'needs_approval');
 
     if (input.notifyChannel === 'whatsapp') {
@@ -93,6 +96,7 @@ export class DirectorService {
     }
     const status = decision === 'approve' ? 'approved' : 'rejected';
     const updated = await this.approvals.decide(id, status, note);
+    await this.audit?.record({ actorType: 'system', actorId: 'director', action: `approval.${status}`, entityType: 'approval', entityId: id, metadata: { taskId: existing.taskId, note: note ?? null } });
     await this.tasksService.updateStatus(existing.taskId, decision === 'approve' ? 'queued' : 'cancelled');
     return updated;
   }
