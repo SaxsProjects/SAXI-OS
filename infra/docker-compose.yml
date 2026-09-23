@@ -22,8 +22,7 @@ services:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   postgres:
     image: pgvector/pgvector:pg16
@@ -34,20 +33,17 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   redis:
     image: redis:7
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   ollama:
     image: ollama/ollama
     volumes:
       - ollama-models:/root/.ollama
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   n8n:
     image: n8nio/n8n
@@ -62,13 +58,11 @@ services:
     volumes:
       - n8n-data:/home/node/.n8n
       - ../n8n/workflows:/home/node/workflows:ro
-    depends_on:
-      - postgres
+    depends_on: [postgres]
     labels:
       - traefik.enable=true
       - traefik.http.routers.n8n.rule=Host(`n8n.saxi.localhost`)
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   api:
     build:
@@ -78,15 +72,32 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
-    depends_on:
-      - postgres
-      - redis
-      - ollama
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      AUTH_SECRET: ${AUTH_SECRET}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      OWNER_NAME: ${OWNER_NAME}
+      OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH}
+      STAFF_EMAIL: ${STAFF_EMAIL}
+      STAFF_NAME: ${STAFF_NAME}
+      STAFF_PASSWORD_HASH: ${STAFF_PASSWORD_HASH}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      GITHUB_TOKEN: ${GITHUB_TOKEN}
+      VERCEL_TOKEN: ${VERCEL_TOKEN}
+      PAYFAST_MERCHANT_ID: ${PAYFAST_MERCHANT_ID}
+      PAYFAST_PASSPHRASE: ${PAYFAST_PASSPHRASE}
+      PAYFAST_SANDBOX: ${PAYFAST_SANDBOX}
+      PAYFAST_RETURN_URL: ${PAYFAST_RETURN_URL}
+      PAYFAST_CANCEL_URL: ${PAYFAST_CANCEL_URL}
+      PAYFAST_NOTIFY_URL: ${PAYFAST_NOTIFY_URL}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM}
+      OWNER_WHATSAPP_TO: ${OWNER_WHATSAPP_TO}
+    depends_on: [postgres, redis, ollama]
     labels:
       - traefik.enable=true
       - traefik.http.routers.api.rule=Host(`api.saxi.localhost`)
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   web:
     build:
@@ -94,32 +105,27 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
-    depends_on:
-      - api
+    depends_on: [api]
     labels:
       - traefik.enable=true
       - traefik.http.routers.web.rule=Host(`saxi.localhost`)
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   whisper:
     image: onerahmet/openai-whisper-asr-webservice:latest
     environment:
       ASR_MODEL: base
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   piper:
     image: rhasspy/wyoming-piper:latest
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   prometheus:
     image: prom/prometheus
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    networks:
-      - saxi-net
+    networks: [saxi-net]
 
   grafana:
     image: grafana/grafana
@@ -127,10 +133,8 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
     volumes:
       - grafana-data:/var/lib/grafana
-    depends_on:
-      - prometheus
+    depends_on: [prometheus]
     labels:
       - traefik.enable=true
       - traefik.http.routers.grafana.rule=Host(`grafana.saxi.localhost`)
-    networks:
-      - saxi-net
+    networks: [saxi-net]
