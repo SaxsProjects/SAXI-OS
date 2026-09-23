@@ -18,6 +18,7 @@ export interface TasksRepository {
     status: TaskStatus,
     patch?: Partial<Pick<Task, 'result' | 'error' | 'startedAt' | 'completedAt'>>,
   ): Promise<Task>;
+  claimNext(agentKey?: AgentKey): Promise<Task | null>;
 }
 
 export const TASKS_REPOSITORY = Symbol('TASKS_REPOSITORY');
