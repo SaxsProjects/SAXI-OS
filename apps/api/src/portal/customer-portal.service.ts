@@ -131,7 +131,11 @@ export class CustomerPortalService {
       projectId,
       projectName: `Project ${projectId.toUpperCase()} — Software & Automation`,
       status: 'in_progress',
-      milestones: [],
+      milestones: [
+        { name: 'Requirements & Architecture', phase: 'intake', status: 'done' },
+        { name: 'Development', phase: 'development', status: 'in_progress' },
+        { name: 'QA & Deployment', phase: 'testing', status: 'pending' },
+      ],
       documents: [],
       invoices: [],
     };
