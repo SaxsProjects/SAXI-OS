@@ -218,7 +218,11 @@ create table agents.tasks (
   requested_by text not null,
   created_at timestamptz not null default now(),
   started_at timestamptz,
-  completed_at timestamptz
+  completed_at timestamptz,
+  attempt_count int not null default 0,
+  last_attempt_at timestamptz,
+  locked_by text,
+  locked_until timestamptz
 );
 
 create table agents.events (
