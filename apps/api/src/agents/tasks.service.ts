@@ -48,6 +48,8 @@ export class TasksService {
     return task;
   }
 
+  async releaseExpiredLeases(): Promise<number> { return this.repo.releaseExpiredLeases(); }
+
   async updateStatus(
     id: string,
     status: TaskStatus,
