@@ -78,6 +78,14 @@ export class PostgresTasksRepository implements TasksRepository {
     }
   }
 
+  async releaseExpiredLeases(): Promise<number> {
+    const result = await this.pool.query(
+      `UPDATE agents.tasks SET status = 'queued', locked_by = NULL, locked_until = NULL
+       WHERE status = 'running' AND locked_until IS NOT NULL AND locked_until < now()`
+    );
+    return result.rowCount ?? 0;
+  }
+
   async updateStatus(id: string, status: TaskStatus, patch?: Partial<Pick<Task, 'result' | 'error' | 'startedAt' | 'completedAt'>>): Promise<Task> {
     const result = await this.pool.query(
       `UPDATE agents.tasks
