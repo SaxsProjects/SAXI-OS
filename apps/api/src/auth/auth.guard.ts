@@ -11,7 +11,6 @@ export class AuthGuard implements CanActivate {
     if (method === 'POST' && path === '/auth/login') return true;
     if (method === 'GET' && (path === '/' || path === '/health')) return true;
     if (method === 'POST' && (path === '/sales/leads' || path === '/sales/interview')) return true;
-    if (method === 'GET' && path.startsWith('/portal/') && request.query?.token) return true;
     return false;
   }
 
