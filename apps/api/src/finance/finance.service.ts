@@ -30,11 +30,12 @@ export class FinanceService {
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Payment amount must be greater than zero');
 
     const baseUrl = this.isSandbox ? 'https://sandbox.payfast.co.za/eng/process' : 'https://www.payfast.co.za/eng/process';
+    if (!process.env.PAYFAST_RETURN_URL || !process.env.PAYFAST_CANCEL_URL || !process.env.PAYFAST_NOTIFY_URL) throw new ServiceUnavailableException('PayFast callback URLs must be explicitly configured');
     const params: Record<string, string> = {
       merchant_id: this.payfastMerchantId,
-      return_url: process.env.PAYFAST_RETURN_URL ?? 'http://localhost:3000/payment/success',
-      cancel_url: process.env.PAYFAST_CANCEL_URL ?? 'http://localhost:3000/payment/cancel',
-      notify_url: process.env.PAYFAST_NOTIFY_URL ?? 'http://localhost:3001/finance/payfast/itn',
+      return_url: process.env.PAYFAST_RETURN_URL,
+      cancel_url: process.env.PAYFAST_CANCEL_URL,
+      notify_url: process.env.PAYFAST_NOTIFY_URL,
       amount: amount.toFixed(2),
       item_name: itemName,
     };
