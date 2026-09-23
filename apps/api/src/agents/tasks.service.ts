@@ -1,10 +1,11 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AGENT_REGISTRY, AgentKey, Task, TaskStatus } from '@saxi-os/agent-contracts';
 import { CreateTaskInput, TASKS_REPOSITORY, TasksRepository } from './tasks.repository';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class TasksService {
-  constructor(@Inject(TASKS_REPOSITORY) private readonly repo: TasksRepository) {}
+  constructor(@Inject(TASKS_REPOSITORY) private readonly repo: TasksRepository, private readonly audit: AuditService) {}
 
   private assertAgentExists(agentKey: AgentKey) {
     const agent = AGENT_REGISTRY.find((a) => a.key === agentKey);
@@ -16,7 +17,9 @@ export class TasksService {
 
   async createTask(input: CreateTaskInput): Promise<Task> {
     this.assertAgentExists(input.agentKey);
-    return this.repo.create(input);
+    const task = await this.repo.create(input);
+    await this.audit.record({ actorType: 'system', actorId: input.requestedBy, action: 'task.created', entityType: 'task', entityId: task.id, metadata: { agentKey: input.agentKey, type: input.type, projectId: input.projectId ?? null } });
+    return task;
   }
 
   async getTask(agentKey: AgentKey, id: string): Promise<Task> {
@@ -42,6 +45,8 @@ export class TasksService {
     status: TaskStatus,
     patch?: Partial<Pick<Task, 'result' | 'error' | 'startedAt' | 'completedAt'>>,
   ): Promise<Task> {
-    return this.repo.updateStatus(id, status, patch);
+    const task = await this.repo.updateStatus(id, status, patch);
+    await this.audit.record({ actorType: 'system', actorId: task.requestedBy, action: 'task.status_changed', entityType: 'task', entityId: task.id, metadata: { status, agentKey: task.agentKey } });
+    return task;
   }
 }
