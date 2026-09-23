@@ -38,6 +38,16 @@ export class InMemoryTasksRepository implements TasksRepository {
     );
   }
 
+  async claimNext(agentKey?: Task['agentKey']): Promise<Task | null> {
+    const task = [...this.tasks.values()].filter(t => t.status === 'queued' && (!agentKey || t.agentKey === agentKey)).sort((a,b) => a.priority-b.priority || a.createdAt.localeCompare(b.createdAt))[0];
+    if (!task) return null;
+    const updated = { ...task, status: 'running' as const, startedAt: new Date().toISOString() };
+    this.tasks.set(updated.id, updated);
+    return updated;
+  }
+
+  async releaseExpiredLeases(): Promise<number> { return 0; }
+
   async updateStatus(
     id: string,
     status: Task['status'],
