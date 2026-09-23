@@ -15,6 +15,11 @@ export class FinanceController {
     return this.financeService.createQuoteTask(body, 'owner');
   }
 
+  @Post('payments')
+  recordPayment(@Body() body: Parameters<FinanceService['recordPayment']>[0]) {
+    return this.financeService.recordPayment(body, 'owner');
+  }
+
   @Get('forecast')
   forecast(@Query('period') period?: string) {
     return this.financeService.generateForecast(period ?? 'Q3-2026');
