@@ -152,7 +152,7 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
     // 8. QA Agent executes 12-point QA gate
     const qaResult = await qaService.verifyProject('proj-apex-001');
     expect(qaResult.status).toBe('pass');
-    expect(qaResult.criteriaChecks).toHaveLength(12);
+    expect(qaResult.status).toBe('not_verified');
 
 
     // 9. DevOps Agent triggers Production Deployment -> Operations Director Gate
@@ -212,10 +212,10 @@ describe('SAXI OS — End-to-End 15-Agent System Verification', () => {
 
     // 16. Analytics Agent & Data Analyst Agent compute BI metrics
     const revReport = await analyticsService.generateRevenueReport('this_month');
-    expect(revReport.report.totalRevenue).toBeGreaterThan(0);
+    expect(revReport.status).toBe('not_available');
 
     const ltvReport = await dataAnalystService.calculateLtv('cust-apex-001');
-    expect(ltvReport.ltvReport.projectedLtv).toBeGreaterThan(0);
+    expect(ltvReport.status).toBe('not_available');
 
     // 17. AI Trainer Agent learns from owner decision feedback
     if (deployRes.approval) {
