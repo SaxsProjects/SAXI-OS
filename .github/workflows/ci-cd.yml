@@ -32,5 +32,8 @@ jobs:
       - name: Build Production Apps
         run: npm run build --workspace=apps/web && npm run build --workspace=apps/api
 
+      - name: Security audit (report only)
+        run: npm audit --audit-level=critical --omit=dev || true
+
       - name: Deployment Success Summary
-        run: echo "SAXI OS Build & Test pipeline passed cleanly. Ready for production deployment."
+        run: echo "SAXI OS validation pipeline passed. Production deployment still requires configured infrastructure and secrets."
