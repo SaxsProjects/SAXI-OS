@@ -62,7 +62,7 @@ export class PostgresTasksRepository implements TasksRepository {
       const updated = await client.query(
         `UPDATE agents.tasks SET status = 'running', started_at = COALESCE(started_at, now())
          WHERE id = $1 RETURNING *`,
-        [result.rows[0].id],
+        [result.rows[0].id, process.env.HOSTNAME ?? 'saxi-worker'],
       );
       await client.query('COMMIT');
       return this.map(updated.rows[0]);
