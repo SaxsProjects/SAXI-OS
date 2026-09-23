@@ -5,10 +5,22 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export class AuthGuard implements CanActivate {
   private readonly jwtSecret = process.env.AUTH_SECRET ?? '';
 
+  private isPublicRequest(request: any): boolean {
+    const path = request.path ?? request.url?.split('?')[0] ?? '';
+    const method = request.method?.toUpperCase();
+    if (method === 'POST' && path === '/auth/login') return true;
+    if (method === 'GET' && (path === '/' || path === '/health')) return true;
+    if (method === 'POST' && (path === '/sales/leads' || path === '/sales/interview')) return true;
+    if (method === 'GET' && path.startsWith('/portal/') && request.query?.token) return true;
+    return false;
+  }
+
   canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest();
+    if (this.isPublicRequest(request)) return true;
+
     if (this.jwtSecret.length < 32) throw new ServiceUnavailableException('Authentication is not configured securely');
 
-    const request = context.switchToHttp().getRequest();
     const authHeader = request.headers['authorization'];
     if (!authHeader || !authHeader.startsWith('Bearer ')) throw new UnauthorizedException('Missing or invalid Authorization header');
 
@@ -21,10 +33,15 @@ export class AuthGuard implements CanActivate {
       const expected = createHmac('sha256', this.jwtSecret).update(`${header}.${payloadPart}`).digest('base64url');
       const actualBuf = Buffer.from(signature);
       const expectedBuf = Buffer.from(expected);
-      if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) throw new UnauthorizedException('Invalid token signature');
+      if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+        throw new UnauthorizedException('Invalid token signature');
+      }
 
-      const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { sub?: string; email?: string; exp?: number };
-      if (!payload.sub || !payload.email) throw new UnauthorizedException('Invalid token payload');
+      const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as {
+        sub?: string; email?: string; name?: string; role?: string; iat?: number; exp?: number;
+      };
+      if (!payload.sub || !payload.email || !payload.role) throw new UnauthorizedException('Invalid token payload');
+      if (!['owner', 'staff'].includes(payload.role)) throw new UnauthorizedException('Invalid token role');
       if (!payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) throw new UnauthorizedException('Token expired');
 
       request.user = payload;
