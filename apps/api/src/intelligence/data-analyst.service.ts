@@ -13,20 +13,10 @@ export class DataAnalystService {
       requestedBy: 'analytics',
     });
 
-    const ltvReport = {
-      customerId,
-      historicalSpend: 120000.0,
-      projectedLtv: 360000.0,
-      churnRisk: 'low',
-      currency: 'ZAR',
-      calculatedAt: new Date().toISOString(),
-    };
-
-    await this.tasksService.updateStatus(task.id, 'completed', {
-      result: ltvReport,
+    await this.tasksService.updateStatus(task.id, 'failed', {
+      error: 'LTV requires verified customer payment history and a defined projection model; neither is connected yet.',
       completedAt: new Date().toISOString(),
     });
-
-    return { taskId: task.id, ltvReport };
+    return { taskId: task.id, status: 'not_available', message: 'No verified customer finance history is connected.' };
   }
 }
