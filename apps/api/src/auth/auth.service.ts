@@ -1,16 +1,28 @@
-import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
-import { createHmac, createHash } from 'node:crypto';
+import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { createHmac, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { Pool } from 'pg';
 
 export interface LoginDto {
   email: string;
   password?: string;
 }
 
-@Injectable()
-export class AuthService {
-  private readonly jwtSecret = process.env.AUTH_SECRET ?? '';
+interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'owner' | 'staff';
+  passwordHash: string;
+}
 
-  private readonly users = [
+@Injectable()
+export class AuthService implements OnModuleInit, OnModuleDestroy {
+  private readonly jwtSecret = process.env.AUTH_SECRET ?? '';
+  private readonly databaseUrl = process.env.DATABASE_URL ?? '';
+  private readonly pool = this.databaseUrl ? new Pool({ connectionString: this.databaseUrl, max: 5 }) : null;
+
+  // Development/test fallback only. When DATABASE_URL is configured, PostgreSQL is the source of truth.
+  private readonly configuredUsers: AuthUser[] = [
     {
       id: '00000000-0000-0000-0000-000000000001',
       email: process.env.OWNER_EMAIL ?? 'owner@saxi.co.za',
@@ -27,8 +39,76 @@ export class AuthService {
     },
   ];
 
+  async onModuleInit() {
+    if (!this.pool) return;
+    await this.provisionConfiguredUsers();
+  }
+
+  async onModuleDestroy() {
+    if (this.pool) await this.pool.end();
+  }
+
   hashPassword(password: string): string {
-    return createHash('sha256').update(password).digest('hex');
+    const salt = randomBytes(16).toString('hex');
+    const derived = scryptSync(password, salt, 64).toString('hex');
+    return `scrypt$${salt}$${derived}`;
+  }
+
+  private verifyPassword(password: string, storedHash: string): boolean {
+    try {
+      if (storedHash.startsWith('scrypt$')) {
+        const [, salt, expectedHex] = storedHash.split('$');
+        if (!salt || !expectedHex || expectedHex.length !== 128) return false;
+        const actual = scryptSync(password, salt, 64);
+        const expected = Buffer.from(expectedHex, 'hex');
+        return expected.length === actual.length && timingSafeEqual(actual, expected);
+      }
+
+      // Backward-compatible verification for existing SHA-256 environment hashes.
+      if (/^[a-f0-9]{64}$/i.test(storedHash)) {
+        const actual = Buffer.from(createHash('sha256').update(password).digest('hex'), 'hex');
+        const expected = Buffer.from(storedHash, 'hex');
+        return timingSafeEqual(actual, expected);
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  private async provisionConfiguredUsers() {
+    if (!this.pool) return;
+    const users = this.configuredUsers.filter((user) => user.email && user.passwordHash);
+    for (const user of users) {
+      await this.pool.query(
+        `INSERT INTO core.users (id, email, name, role, password_hash)
+         VALUES ($1, lower($2), $3, $4, $5)
+         ON CONFLICT (email) DO UPDATE
+         SET name = EXCLUDED.name, role = EXCLUDED.role, password_hash = EXCLUDED.password_hash`,
+        [user.id, user.email.trim(), user.name, user.role, user.passwordHash],
+      );
+    }
+  }
+
+  private async findUserByEmail(email: string): Promise<AuthUser | null> {
+    if (this.pool) {
+      const result = await this.pool.query(
+        'SELECT id, email, name, role, password_hash FROM core.users WHERE lower(email) = lower($1) LIMIT 1',
+        [email.trim()],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      if (row.role !== 'owner' && row.role !== 'staff') return null;
+      return {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        role: row.role,
+        passwordHash: row.password_hash ?? '',
+      };
+    }
+
+    return this.configuredUsers.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null;
   }
 
   async login(dto: LoginDto) {
@@ -38,21 +118,20 @@ export class AuthService {
     if (!this.jwtSecret || this.jwtSecret.length < 32) {
       throw new ServiceUnavailableException('Authentication is not configured securely');
     }
+    if (process.env.NODE_ENV === 'production' && !this.pool) {
+      throw new ServiceUnavailableException('DATABASE_URL is required for production authentication');
+    }
 
-    const user = this.users.find((u) => u.email.toLowerCase() === dto.email.toLowerCase());
-    if (!user || !user.passwordHash) {
+    const user = await this.findUserByEmail(dto.email);
+    if (!user || !user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const hash = this.hashPassword(dto.password);
-    if (hash !== user.passwordHash) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
+    const now = Math.floor(Date.now() / 1000);
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
       sub: user.id, email: user.email, name: user.name, role: user.role,
-      iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 86400,
+      iat: now, exp: now + 86400,
     })).toString('base64url');
     const signature = createHmac('sha256', this.jwtSecret).update(`${header}.${payload}`).digest('base64url');
 
