@@ -28,7 +28,8 @@ describe('CustomerPortalService', () => {
   });
 
   it('fetches portal timeline overview for project with valid token', async () => {
-    const overview = await portalService.getPortalOverview('proj-1001', 'token-saxi-secret-1001');
+    const provisioned = await portalService.provisionPortal({ projectId: 'proj-1001', projectName: 'Existing Project', customerName: 'Existing Customer' });
+    const overview = await portalService.getPortalOverview('proj-1001', provisioned.portalToken);
     expect(overview.projectId).toBe('proj-1001');
     expect(overview.milestones.length).toBeGreaterThan(0);
   });
