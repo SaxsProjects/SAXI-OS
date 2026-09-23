@@ -20,7 +20,7 @@ describe('Sales & Business Analyst Services', () => {
     baService = moduleRef.get(BusinessAnalystService);
   });
 
-  it('handles and qualifies new sales leads', async () => {
+  it('records a new sales lead without falsely qualifying it', async () => {
     const res = await salesService.handleLead({
       contactName: 'Thabo Mokoena',
       businessName: 'Mokoena Tech',
@@ -28,7 +28,7 @@ describe('Sales & Business Analyst Services', () => {
       serviceInterest: 'E-commerce platform',
     });
 
-    expect(res.leadStatus).toBe('qualified');
+    expect(res.leadStatus).toBe('new');
     expect(res.businessName).toBe('Mokoena Tech');
   });
 
