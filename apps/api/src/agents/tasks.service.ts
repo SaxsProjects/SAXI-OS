@@ -40,6 +40,14 @@ export class TasksService {
     return this.assertAgentExists(agentKey).capabilities;
   }
 
+  async claimNext(agentKey?: AgentKey): Promise<Task | null> {
+    const task = await this.repo.claimNext(agentKey);
+    if (task) {
+      await this.audit.record({ actorType: 'system', actorId: 'task-worker', action: 'task.claimed', entityType: 'task', entityId: task.id, metadata: { agentKey: task.agentKey, attempt: (task as Task & { attemptCount?: number }).attemptCount ?? null } });
+    }
+    return task;
+  }
+
   async updateStatus(
     id: string,
     status: TaskStatus,
