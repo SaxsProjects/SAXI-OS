@@ -25,6 +25,20 @@ export const customers = coreSchema.table('customers', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const leads = coreSchema.table('leads', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  customerId: uuid('customer_id').references(() => customers.id),
+  contactName: text('contact_name').notNull(),
+  businessName: text('business_name').notNull(),
+  email: text('email').notNull(),
+  phone: text('phone'),
+  serviceInterest: text('service_interest').notNull(),
+  notes: text('notes'),
+  status: text('status').notNull().default('new'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const projects = coreSchema.table('projects', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   customerId: uuid('customer_id').notNull().references(() => customers.id),
