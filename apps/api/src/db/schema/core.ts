@@ -1,4 +1,4 @@
-import { pgSchema, uuid, text, timestamp } from 'drizzle-orm/pg-core';
+import { pgSchema, uuid, text, timestamp, jsonb } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 export const coreSchema = pgSchema('core');
