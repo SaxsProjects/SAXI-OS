@@ -57,7 +57,7 @@ export class PostgresTasksRepository implements TasksRepository {
       await client.query('BEGIN');
       const result = await client.query(
         `SELECT * FROM agents.tasks
-         WHERE status = 'queued' AND ($1::text IS NULL OR agent_key = $1)
+         WHERE (status = 'queued' OR (status = 'running' AND locked_until IS NOT NULL AND locked_until < now())) AND ($1::text IS NULL OR agent_key = $1)
          ORDER BY priority ASC, created_at ASC
          FOR UPDATE SKIP LOCKED LIMIT 1`,
         [agentKey ?? null],
