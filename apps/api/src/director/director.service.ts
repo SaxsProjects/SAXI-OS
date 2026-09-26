@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AGENT_REGISTRY } from '@saxi-os/agent-contracts';
 import { TasksService } from '../agents/tasks.service';
 import { APPROVALS_REPOSITORY, ApprovalsRepository, CreateApprovalInput } from './approvals.repository';
@@ -14,7 +14,7 @@ export class DirectorService {
   constructor(
     @Inject(APPROVALS_REPOSITORY) private readonly approvals: ApprovalsRepository,
     private readonly tasksService: TasksService,
-    @Optional() private readonly whatsappService?: WhatsappService,
+    @Optional() @Inject(forwardRef(() => WhatsappService)) private readonly whatsappService?: WhatsappService,
     private readonly audit?: AuditService,
   ) {
     this.twilioAccountSid = process.env.TWILIO_ACCOUNT_SID ?? '';
