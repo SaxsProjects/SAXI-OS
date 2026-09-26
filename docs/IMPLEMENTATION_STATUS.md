@@ -21,7 +21,7 @@ service claims about itself.
 | Task lease/locking (`postgres-tasks.repository.ts`) | COMPLETE | Real `FOR UPDATE SKIP LOCKED` claim query | Fixed: `claimNext`'s `UPDATE` never set `locked_by`/`locked_until`, so `releaseExpiredLeases()` was dead code and a crashed worker left a task `running` forever. Now sets a real lease (`TASK_LEASE_MS`, default 60s) and increments `attempt_count`/`last_attempt_at` on every claim. Schema columns (`agents.tasks.locked_by/locked_until/attempt_count/last_attempt_at`) already existed in `infra/postgres/init.sql` — no migration needed. | Not verified against a live Postgres in this pass (Docker unavailable here) — the fix compiles and the unrelated in-memory-backed test suite still passes, but the actual `FOR UPDATE SKIP LOCKED` + lease SQL has no automated test coverage anywhere in the repo. No bounded-retry/incident escalation when `attempt_count` exceeds a threshold (see Incident Management below). |
 | `DrizzleTasksRepository` (dead code) | COMPLETE | — | Deleted. Orphaned Phase-0 scaffold file, not wired into `agents.module.ts`, not DI-resolvable, never updated when `TasksRepository` grew `claimNext`/`releaseExpiredLeases` — this was the actual CI build failure (`TS2420`). | None — it's gone. |
 | Task-worker executor registry | PARTIAL | `TaskWorkerService` has a real claim/execute loop, gated by `TASK_WORKER_ENABLED` | Not touched this pass | Only one executor is registered (`health_check`). All domain task types (`create_invoice`, `create_quotation`, etc.) are correctly failed as "no executor registered" rather than faked, but that also means the worker currently does no real domain work — services that create these tasks set their own status directly, bypassing the worker entirely. |
-| `WhatsappService` (Baileys) | NOT_IMPLEMENTED (wiring) | Real Baileys dynamic-import + Twilio HTTP fallback logic exists | Not touched this pass | Never registered in any Nest module (no `notifications.module.ts`), only reachable via `@Optional()` injection — so in the running app it is always `undefined` and Director's WhatsApp alerts silently fall through to the Twilio path or no-op. |
+| `WhatsappService` (Baileys) | PARTIAL (was BLOCKED) | Real Baileys dynamic-import + Twilio HTTP fallback logic exists | **Fixed the DI-wiring bug**: `WhatsappService` had no provider in any imported module, so `DirectorService`'s `@Optional()` injection always silently resolved to `undefined`. Added `NotificationsModule` (`forwardRef` with `DirectorModule`, since the two services depend on each other) so the provider actually exists. Added regression tests proving it now resolves through the real module graph and is actually called by `sendWhatsappAlert`. | Baileys itself still needs a real WhatsApp QR-code pairing session to actually send messages (unrelated external setup, not a code gap) — this fix only ensures the code path is reachable at all. |
 
 ## AI Gateway
 
@@ -56,8 +56,8 @@ service claims about itself.
 | Vercel deploy | COMPLETE (code) / CONFIGURATION_REQUIRED (credentials) | Real `fetch` to `api.vercel.com`; hard-fails without `VERCEL_TOKEN`; routes production deploys through Director approval first. Not touched this pass. |
 | Docker build executor | NOT_IMPLEMENTED (honest stub) | `buildDockerImage` immediately fails the task with "Docker execution worker is not configured; no fake success is reported." Correct honesty pattern, just not built yet. |
 | Google Drive / Gmail | NOT_IMPLEMENTED (partial OAuth) | `DocumentManager` does a real Google OAuth token refresh call and reports `liveDriveSync: Boolean(accessToken)`, but no actual upload/search/folder-creation calls were found. CONFIGURATION_REQUIRED once built (needs a Google Cloud OAuth app). |
-| WhatsApp (Twilio/Baileys) | BLOCKED (wiring bug) | Both adapters have real HTTP/library calls, but `WhatsappService` is never registered in any Nest module, so it's unreachable in the running app (see Core runtime table above). |
-| n8n workflows | BLOCKED (broken as committed) | 3 real workflow JSONs exist (lead intake, approval notification, social publish) but all target `http://api:4000/...` while the API actually listens on port `3001` — they would fail to reach the API in the Docker network as committed. None of the three webhook nodes have any authentication configured (no shared secret / signature check) — anyone reaching the n8n container could trigger fake leads or publishes. `n8n/README.md` still says "nothing is exported here yet," which is now inaccurate. Not touched this pass — flagged for the next session. |
+| WhatsApp (Twilio/Baileys) | PARTIAL | Both adapters have real HTTP/library calls; `WhatsappService` is now correctly wired into the DI graph (see Core runtime table above) — CONFIGURATION_REQUIRED for Baileys to actually connect (needs a real QR-code pairing session) or Twilio (needs `TWILIO_*` credentials). |
+| n8n workflows | PARTIAL (was BLOCKED) | 3 real workflow JSONs exist (lead intake, approval notification, social publish) | **Fixed both bugs this pass**: corrected all three to call `http://api:3001/...` (was `:4000`, would never have reached the API); added `authentication: headerAuth` to each webhook node, referencing a "SAXI Webhook Shared Secret" credential. Corrected `n8n/README.md`, which still described an unbuilt folder structure and claimed no workflows existed. | CONFIGURATION_REQUIRED: the Header Auth credential must be created inside a running n8n instance (n8n credentials are never committed to source) before these webhooks are actually protected — see `n8n/README.md` for the exact steps. Not runtime-verified against a live n8n instance (Docker unavailable in this environment). |
 | PayFast ITN webhook | NOT_IMPLEMENTED | See Finance table above. |
 
 ## Frontend
@@ -112,9 +112,9 @@ each individually re-verified line-by-line against the "no fake success" rule.
 ## Not implemented
 
 - PayFast ITN/webhook verification, real quote/invoice/receipt persistence, incident
-  management, database migrations tooling, the natural-language Command Center, WhatsApp
-  service module registration, n8n workflow port/auth fixes, real GitHub-diff-based code
-  review, Docker healthchecks, CI lint/typecheck/security-gate enforcement.
+  management, database migrations tooling, the natural-language Command Center, real
+  GitHub-diff-based code review, Docker healthchecks, CI lint/typecheck/security-gate
+  enforcement.
 
 ## Blocked in this environment
 
