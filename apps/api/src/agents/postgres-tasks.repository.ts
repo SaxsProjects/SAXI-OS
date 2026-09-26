@@ -63,10 +63,19 @@ export class PostgresTasksRepository implements TasksRepository {
         [agentKey ?? null],
       );
       if (!result.rows[0]) { await client.query('COMMIT'); return null; }
+      const leaseMs = Math.max(5000, Number(process.env.TASK_LEASE_MS ?? 60000));
+      const lockedUntil = new Date(Date.now() + leaseMs);
       const updated = await client.query(
-        `UPDATE agents.tasks SET status = 'running', started_at = COALESCE(started_at, now())
-         WHERE id = $1 RETURNING *`,
-        [result.rows[0].id, process.env.HOSTNAME ?? 'saxi-worker'],
+        `UPDATE agents.tasks
+         SET status = 'running',
+             started_at = COALESCE(started_at, now()),
+             locked_by = $2,
+             locked_until = $3::timestamptz,
+             attempt_count = attempt_count + 1,
+             last_attempt_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [result.rows[0].id, process.env.HOSTNAME ?? 'saxi-worker', lockedUntil.toISOString()],
       );
       await client.query('COMMIT');
       return this.map(updated.rows[0]);
