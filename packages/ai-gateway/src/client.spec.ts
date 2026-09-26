@@ -28,11 +28,28 @@ describe('HttpAiGatewayClient', () => {
     const client = new HttpAiGatewayClient('bad-key');
     await expect(client.generate({ category: 'code_reasoning', prompt: 'test', complexity: 'high' })).rejects.toThrow(/OpenRouter returned HTTP 401/);
   });
+
+  it('embeds text via the real Ollama embeddings endpoint', async () => {
+    const vector = new Array(1024).fill(0.01);
+    global.fetch = jest.fn().mockResolvedValue(new Response(JSON.stringify({ embedding: vector }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as any;
+    const client = new HttpAiGatewayClient(undefined, 'http://ollama.test');
+    const res = await client.embed('some article text');
+    expect(res.provider).toBe('ollama');
+    expect(res.embedding).toEqual(vector);
+    expect(global.fetch).toHaveBeenCalledWith('http://ollama.test/api/embeddings', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('surfaces embedding failures instead of returning a fake vector', async () => {
+    global.fetch = jest.fn().mockResolvedValue(new Response('service unavailable', { status: 503 })) as any;
+    const client = new HttpAiGatewayClient(undefined, 'http://ollama.test');
+    await expect(client.embed('some text')).rejects.toThrow(/Ollama returned HTTP 503/);
+  });
 });
 
 describe('NotImplementedAiGatewayClient', () => {
   it('explicitly reports unavailable runtime', async () => {
     const client = new NotImplementedAiGatewayClient();
     await expect(client.generate({ category: 'conversation', prompt: 'hello' })).rejects.toThrow(/runtime is not configured/);
+    await expect(client.embed('hello')).rejects.toThrow(/runtime is not configured/);
   });
 });

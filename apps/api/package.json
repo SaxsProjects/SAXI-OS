@@ -14,6 +14,7 @@
     "@nestjs/core": "^10.4.15",
     "@nestjs/platform-express": "^10.4.15",
     "@saxi-os/agent-contracts": "*",
+    "@saxi-os/ai-gateway": "*",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "drizzle-orm": "^0.36.4",
     "pg": "^8.13.1",
