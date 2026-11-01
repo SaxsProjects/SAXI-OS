@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ServiceUnavailableException } from '@n
 import { createHash } from 'node:crypto';
 import { DirectorService } from '../director/director.service';
 import { TasksService } from '../agents/tasks.service';
+import { FinanceRepository } from './finance.repository';
 
 export interface CreateInvoicePayload {
   projectId: string; customerId?: string; quoteId?: string; invoiceNumber: string;

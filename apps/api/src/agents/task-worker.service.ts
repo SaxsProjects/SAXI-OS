@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AgentKey, Task } from '@saxi-os/agent-contracts';
 import { TasksService } from './tasks.service';
+import { TaskExecutorRegistry } from './task-executor-registry.service';
 
 @Injectable()
 export class TaskWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -8,7 +9,12 @@ export class TaskWorkerService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private busy = false;
 
-  constructor(private readonly tasksService: TasksService) {}
+  constructor(
+    private readonly tasksService: TasksService,
+    private readonly executorRegistry: TaskExecutorRegistry,
+  ) {
+    this.executorRegistry.register('health_check', async () => ({ verified: true, checkedAt: new Date().toISOString() }));
+  }
 
   onModuleInit() {
     if (process.env.TASK_WORKER_ENABLED !== 'true') return;
@@ -39,7 +45,7 @@ export class TaskWorkerService implements OnModuleInit, OnModuleDestroy {
   private async execute(task: Task) {
     // The worker only acknowledges task types with an explicitly registered executor.
     // Unknown work is failed honestly rather than pretending it ran.
-    const executor = this.executors[task.type];
+    const executor = this.executorRegistry.get(task.type);
     if (!executor) {
       await this.tasksService.updateStatus(task.id, 'failed', {
         error: `No executor registered for task type: ${task.type}`,
@@ -60,8 +66,4 @@ export class TaskWorkerService implements OnModuleInit, OnModuleDestroy {
       });
     }
   }
-
-  private readonly executors: Partial<Record<string, (task: Task) => Promise<Record<string, unknown>>>> = {
-    'health_check': async () => ({ verified: true, checkedAt: new Date().toISOString() }),
-  };
 }
