@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/assets/banner.svg" width="100%" alt="SAXI-OS banner"/></p>
+
 # SAXI-OS — SAXS Projects Operating System
 
 > Current status: foundational system under active development. Real external actions are only marked successful after execution and verification.
