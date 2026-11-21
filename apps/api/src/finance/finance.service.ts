@@ -18,69 +18,113 @@ export interface RecordPaymentPayload {
   transactionReference: string; customerPhone?: string;
 }
 
+/** PayFast URL-encoding: encodeURIComponent with spaces as '+', per PayFast's signature spec. */
+export function payfastEncode(value: string): string {
+  return encodeURIComponent(value.trim()).replace(/%20/g, '+');
+}
+
+/**
+ * MD5 signature over ordered key=value pairs, passphrase appended when set.
+ * Checkout requests skip blank values; ITN verification must include every posted
+ * field (blank or not) in the order PayFast sent them — pass includeEmpty for that.
+ */
+export function payfastSignature(params: Array<[string, string]>, passphrase: string, includeEmpty = false): string {
+  let str = params.filter(([, v]) => includeEmpty || v !== '').map(([k, v]) => `${k}=${payfastEncode(v)}`).join('&');
+  if (passphrase) str += `&passphrase=${payfastEncode(passphrase)}`;
+  return createHash('md5').update(str).digest('hex');
+}
+
 @Injectable()
 export class FinanceService {
   private readonly payfastMerchantId = process.env.PAYFAST_MERCHANT_ID ?? '';
+  private readonly payfastMerchantKey = process.env.PAYFAST_MERCHANT_KEY ?? '';
   private readonly payfastPassphrase = process.env.PAYFAST_PASSPHRASE ?? '';
   private readonly isSandbox = process.env.PAYFAST_SANDBOX === 'true';
 
-  constructor(private readonly tasksService: TasksService, private readonly directorService: DirectorService) {}
+  constructor(
+    private readonly tasksService: TasksService,
+    private readonly directorService: DirectorService,
+    private readonly financeRepository: FinanceRepository,
+  ) {}
 
-  generatePayFastUrl(amount: number, itemName: string, itemDescription?: string): string {
-    if (!this.payfastMerchantId) throw new ServiceUnavailableException('PayFast merchant configuration is missing');
+  /**
+   * Builds a signed PayFast checkout URL. Field order follows PayFast's documented
+   * attribute order, which the signature depends on. `mPaymentId` is echoed back in
+   * the ITN so the webhook can match the payment to our invoice.
+   */
+  generatePayFastUrl(amount: number, itemName: string, itemDescription?: string, mPaymentId?: string): string {
+    if (!this.payfastMerchantId || !this.payfastMerchantKey) throw new ServiceUnavailableException('PayFast merchant configuration is missing (PAYFAST_MERCHANT_ID and PAYFAST_MERCHANT_KEY)');
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Payment amount must be greater than zero');
+    if (!process.env.PAYFAST_RETURN_URL || !process.env.PAYFAST_CANCEL_URL || !process.env.PAYFAST_NOTIFY_URL) throw new ServiceUnavailableException('PayFast callback URLs must be explicitly configured');
 
     const baseUrl = this.isSandbox ? 'https://sandbox.payfast.co.za/eng/process' : 'https://www.payfast.co.za/eng/process';
-    if (!process.env.PAYFAST_RETURN_URL || !process.env.PAYFAST_CANCEL_URL || !process.env.PAYFAST_NOTIFY_URL) throw new ServiceUnavailableException('PayFast callback URLs must be explicitly configured');
-    const params: Record<string, string> = {
-      merchant_id: this.payfastMerchantId,
-      return_url: process.env.PAYFAST_RETURN_URL,
-      cancel_url: process.env.PAYFAST_CANCEL_URL,
-      notify_url: process.env.PAYFAST_NOTIFY_URL,
-      amount: amount.toFixed(2),
-      item_name: itemName,
-    };
-    if (itemDescription) params.item_description = itemDescription;
+    const params: Array<[string, string]> = [
+      ['merchant_id', this.payfastMerchantId],
+      ['merchant_key', this.payfastMerchantKey],
+      ['return_url', process.env.PAYFAST_RETURN_URL],
+      ['cancel_url', process.env.PAYFAST_CANCEL_URL],
+      ['notify_url', process.env.PAYFAST_NOTIFY_URL],
+      ['m_payment_id', mPaymentId ?? ''],
+      ['amount', amount.toFixed(2)],
+      ['item_name', itemName],
+      ['item_description', itemDescription ?? ''],
+    ];
+    const present = params.filter(([, v]) => v !== '');
+    const signature = payfastSignature(present, this.payfastPassphrase);
+    return `${baseUrl}?${[...present, ['signature', signature]].map(([k, v]) => `${k}=${payfastEncode(v)}`).join('&')}`;
+  }
 
-    let pfParamString = Object.keys(params).map((key) => `${key}=${encodeURIComponent(params[key].trim()).replace(/%20/g, '+')}`).join('&');
-    if (this.payfastPassphrase) pfParamString += `&passphrase=${encodeURIComponent(this.payfastPassphrase.trim()).replace(/%20/g, '+')}`;
-    params.signature = createHash('md5').update(pfParamString).digest('hex');
-
-    return `${baseUrl}?${Object.keys(params).map((key) => `${key}=${encodeURIComponent(params[key].trim()).replace(/%20/g, '+')}`).join('&')}`;
+  private get payfastConfigured(): boolean {
+    return Boolean(this.payfastMerchantId && this.payfastMerchantKey);
   }
 
   async createInvoiceTask(payload: CreateInvoicePayload, requestedBy: string) {
-    if (!payload.projectId || !payload.invoiceNumber || payload.total === undefined) throw new BadRequestException('projectId, invoiceNumber, and total are required');
-    const payfastUrl = this.payfastMerchantId ? this.generatePayFastUrl(payload.total, `Invoice ${payload.invoiceNumber}`, `SAXS Projects Invoice ${payload.invoiceNumber}`) : undefined;
-    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_invoice', payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
+    if (!payload.projectId || !payload.invoiceNumber || !Number.isFinite(payload.total) || payload.total <= 0) throw new BadRequestException('projectId, invoiceNumber, and a positive total are required');
+    const invoice = await this.financeRepository.insertInvoice({
+      projectId: payload.projectId, quoteId: payload.quoteId, invoiceNumber: payload.invoiceNumber, type: payload.type,
+      lineItems: payload.lineItems ?? [], subtotal: payload.subtotal, tax: payload.tax, total: payload.total, dueDate: payload.dueDate,
+    });
+    const payfastUrl = this.payfastConfigured ? this.generatePayFastUrl(payload.total, `Invoice ${payload.invoiceNumber}`, `SAXS Projects Invoice ${payload.invoiceNumber}`, invoice.id) : undefined;
+    const taskPayload = { ...payload, invoiceId: invoice.id, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>;
+    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_invoice', payload: taskPayload, projectId: payload.projectId, requestedBy });
     if (payload.total >= 5000) {
       const approval = await this.directorService.requestApproval({
         taskId: task.id, agentKey: 'finance', title: `Approve Invoice ${payload.invoiceNumber} (ZAR ${payload.total.toFixed(2)})`,
         summary: `Invoice for project ${payload.projectId} total ZAR ${payload.total.toFixed(2)} requires owner approval before sending.`,
-        payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, notifyChannel: 'whatsapp',
+        payload: taskPayload, notifyChannel: 'whatsapp',
       });
-      return { task, approval, status: 'needs_approval', ...(payfastUrl ? { payfastUrl } : {}) };
+      return { invoice, task, approval, status: 'needs_approval', ...(payfastUrl ? { payfastUrl } : {}) };
     }
-    return { task, status: 'queued', ...(payfastUrl ? { payfastUrl } : {}) };
+    return { invoice, task, status: 'queued', ...(payfastUrl ? { payfastUrl } : {}) };
   }
 
   async createQuoteTask(payload: CreateQuotePayload, requestedBy: string) {
-    if (!payload.projectId || !payload.quoteNumber || payload.total === undefined) throw new BadRequestException('projectId, quoteNumber, and total are required');
-    const payfastUrl = this.payfastMerchantId ? this.generatePayFastUrl(payload.total, `Quotation ${payload.quoteNumber}`, `SAXS Projects Quotation ${payload.quoteNumber}`) : undefined;
-    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_quotation', payload: { ...payload, ...(payfastUrl ? { payfastUrl } : {}) } as unknown as Record<string, unknown>, projectId: payload.projectId, requestedBy });
+    if (!payload.projectId || !payload.customerId || !payload.quoteNumber || !Number.isFinite(payload.total) || payload.total <= 0) throw new BadRequestException('projectId, customerId, quoteNumber, and a positive total are required');
+    const quote = await this.financeRepository.insertQuote({
+      projectId: payload.projectId, customerId: payload.customerId, quoteNumber: payload.quoteNumber,
+      lineItems: payload.lineItems ?? [], subtotal: payload.subtotal, tax: payload.tax, total: payload.total, validUntil: payload.validUntil,
+    });
+    const taskPayload = { ...payload, quoteId: quote.id } as unknown as Record<string, unknown>;
+    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'create_quotation', payload: taskPayload, projectId: payload.projectId, requestedBy });
     const approval = await this.directorService.requestApproval({
       taskId: task.id, agentKey: 'finance', title: `Approve Quotation ${payload.quoteNumber} (ZAR ${payload.total.toFixed(2)})`,
       summary: `Quotation for project ${payload.projectId} total ZAR ${payload.total.toFixed(2)} requires owner approval before sending.`,
-      payload: { ...payload, payfastUrl } as unknown as Record<string, unknown>, notifyChannel: 'whatsapp',
+      payload: taskPayload, notifyChannel: 'whatsapp',
     });
-    return { task, approval, status: 'needs_approval', payfastUrl };
+    return { quote, task, approval, status: 'needs_approval' };
   }
 
+  /**
+   * Manually-reported payment (EFT slip, cash, etc). Persisted as an UNRECONCILED
+   * payment row — it never marks the invoice paid. Only gateway-verified payments
+   * (see PayfastItnService) reconcile an invoice.
+   */
   async recordPayment(payload: RecordPaymentPayload, requestedBy = 'system') {
     if (!payload.invoiceId || !Number.isFinite(payload.amount) || payload.amount <= 0 || !payload.transactionReference) throw new BadRequestException('invoiceId, positive amount, and transactionReference are required');
-    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'record_payment', payload: payload as unknown as Record<string, unknown>, requestedBy });
+    const payment = await this.financeRepository.insertPayment({ invoiceId: payload.invoiceId, amount: payload.amount, method: payload.paymentMethod, reference: payload.transactionReference });
+    const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'record_payment', payload: { ...payload, paymentId: payment.id } as unknown as Record<string, unknown>, requestedBy });
     await this.tasksService.updateStatus(task.id, 'queued');
-    return { taskId: task.id, status: 'queued', message: 'Payment recorded as a task; confirmation requires gateway/bank verification.' };
+    return { taskId: task.id, paymentId: payment.id, reconciled: false, status: 'queued', message: 'Payment recorded as unreconciled; confirmation requires gateway/bank verification.' };
   }
 
   async generateForecast(period: string) {

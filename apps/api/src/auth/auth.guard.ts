@@ -11,6 +11,8 @@ export class AuthGuard implements CanActivate {
     if (method === 'POST' && path === '/auth/login') return true;
     if (method === 'GET' && (path === '/' || path === '/health')) return true;
     if (method === 'POST' && (path === '/sales/leads' || path === '/sales/interview')) return true;
+    // PayFast ITN: authenticated by signature + source IP + server-side validation, not a JWT.
+    if (method === 'POST' && path === '/finance/payfast/notify') return true;
     return false;
   }
 

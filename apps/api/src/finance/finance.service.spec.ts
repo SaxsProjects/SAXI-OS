@@ -53,6 +53,25 @@ describe('FinanceService', () => {
     expect('receiptNumber' in res).toBe(false);
   });
 
+  it('persists a draft invoice row and links it to the task payload', async () => {
+    const result = await financeService.createInvoiceTask({ projectId: 'proj-105', invoiceNumber: 'INV-1005', type: 'deposit', subtotal: 1000, tax: 150, total: 1150 }, 'owner');
+    expect(result.invoice).toMatchObject({ invoiceNumber: 'INV-1005', status: 'draft', total: 1150 });
+    expect((result.task.payload as Record<string, unknown>).invoiceId).toBe(result.invoice.id);
+  });
+
+  it('persists a draft quote row and links it to the task payload', async () => {
+    const result = await financeService.createQuoteTask({ projectId: 'proj-106', customerId: 'cust-106', quoteNumber: 'Q-2006', subtotal: 1000, tax: 150, total: 1150 }, 'owner');
+    expect(result.quote).toMatchObject({ quoteNumber: 'Q-2006', status: 'draft' });
+    expect((result.task.payload as Record<string, unknown>).quoteId).toBe(result.quote.id);
+  });
+
+  it('persists a manual payment as unreconciled and never marks the invoice paid', async () => {
+    const created = await financeService.createInvoiceTask({ projectId: 'proj-107', invoiceNumber: 'INV-1007', type: 'deposit', subtotal: 1000, tax: 150, total: 1150 }, 'owner');
+    const res = await financeService.recordPayment({ invoiceId: created.invoice.id, amount: 1150, paymentMethod: 'eft', transactionReference: 'EFT-1' });
+    expect(res.reconciled).toBe(false);
+    expect(res.paymentId).toBeDefined();
+  });
+
   it('validates required payload fields', async () => {
     await expect(financeService.createInvoiceTask({ projectId: '', invoiceNumber: '', type: 'deposit', subtotal: 0, tax: 0, total: 0 }, 'user')).rejects.toThrow(BadRequestException);
   });

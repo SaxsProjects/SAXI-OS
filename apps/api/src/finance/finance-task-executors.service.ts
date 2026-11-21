@@ -29,6 +29,10 @@ export class FinanceTaskExecutorsService implements OnModuleInit {
     this.registry.register('create_invoice', async (task: Task) => {
       const invoiceId = (task.payload as Record<string, unknown>)?.invoiceId as string | undefined;
       if (!invoiceId) return { status: 'skipped', reason: 'Task payload had no invoiceId to update' };
+      const current = await this.financeRepository.getInvoice(invoiceId);
+      if (!current) return { status: 'failed', reason: `Invoice ${invoiceId} not found` };
+      // A fast payer can settle before the worker dispatches; never regress paid/cancelled.
+      if (current.status !== 'draft') return { invoiceId, status: current.status, skipped: true };
       const updated = await this.financeRepository.updateInvoiceStatus(invoiceId, 'sent');
       if (!updated) return { status: 'failed', reason: `Invoice ${invoiceId} not found` };
       return { invoiceId: updated.id, status: updated.status };
