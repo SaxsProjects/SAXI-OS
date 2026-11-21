@@ -1,6 +1,6 @@
 # SAXI-OS Implementation Status
 
-Last updated: 2026-09-26. Statuses are honest, not aspirational: `COMPLETE`, `PARTIAL`,
+Last updated: 2026-11-21. Statuses are honest, not aspirational: `COMPLETE`, `PARTIAL`,
 `CONFIGURATION_REQUIRED`, `NOT_IMPLEMENTED`, `BLOCKED`. This document reflects what was
 verified by actually running the code (build, tests, or direct inspection), not what a
 service claims about itself.
@@ -9,7 +9,7 @@ service claims about itself.
 
 | Area | Status | What exists | What was completed this pass | What remains |
 |---|---|---|---|---|
-| CI (GitHub Actions) | COMPLETE | Single `ci-cd.yml` workflow: install → build shared packages → test → build apps → `npm audit \|\| true` | Fixed the actual build break (orphaned `DrizzleTasksRepository`, see below) — CI had been red on every run for 3 days. Verified `success` on GitHub after the fix, twice. | No lint/typecheck step exists. `npm audit` is gated with `\|\| true` (18 known vulnerabilities: 1 low, 9 moderate, 7 high, 1 critical — never fail the build). CI uses Node 22; `.nvmrc`/Dockerfiles use Node 24. No e2e/Playwright step. No Postgres service container, so nothing exercises the real SQL paths in CI. |
+| CI (GitHub Actions) | COMPLETE | Single `ci-cd.yml` workflow: install → build shared packages → test → build apps → `npm audit \|\| true` | Fixed the actual build break (orphaned `DrizzleTasksRepository`, see below) — CI had been red on every run for 3 days. Verified `success` on GitHub after the fix, twice. 2026-11-21: added `tsc --noEmit` for api+web, and a `postgres-integration` job (pgvector service, apply real `init.sql` with `ON_ERROR_STOP`, run `*.pg.spec.ts`: finance transactions + task-lease `FOR UPDATE SKIP LOCKED`, which had zero real-SQL coverage before). | No lint step. `npm audit` is gated with `\|\| true` (18 known vulnerabilities: 1 low, 9 moderate, 7 high, 1 critical — never fail the build). CI uses Node 22; `.nvmrc`/Dockerfiles use Node 24. No e2e/Playwright step. Real-SQL coverage is limited to finance + task leases. |
 | Local environment | COMPLETE | `npm install`, all 4 workspace builds, full test suite | Verified `npm install`, `npm run build --workspaces`, `npm test --workspaces` all pass clean locally | Docker Desktop is not running in this environment; the full stack (Postgres/Redis/n8n/Ollama) has not been started or exercised end-to-end here. |
 | Docs (this file, PRODUCTION_SETUP.md, RUNBOOK.md) | PARTIAL | README.md, SECURITY.md, docs/architecture (thin index → real spec lives in docs/superpowers/specs/), docs/superpowers (Phase 0 scaffold plan) | This file created | `docs/PRODUCTION_SETUP.md` and `docs/RUNBOOK.md` do not exist yet. Agent-count discrepancy across docs never reconciled: README prose says "15", README table has 19 rows, `packages/agent-contracts/src/registry.ts` (the stated source of truth) has 27. |
 
@@ -20,7 +20,7 @@ service claims about itself.
 | Task claiming (`agents.controller.ts`) | COMPLETE | `POST agents/:agentKey/tasks/claim` correctly resolves the class-level `:agentKey` param | Verified this is wired correctly — an earlier inspection assumption that it had a param mismatch was checked against the actual code and is not the case. | None found. |
 | Task lease/locking (`postgres-tasks.repository.ts`) | COMPLETE | Real `FOR UPDATE SKIP LOCKED` claim query | Fixed: `claimNext`'s `UPDATE` never set `locked_by`/`locked_until`, so `releaseExpiredLeases()` was dead code and a crashed worker left a task `running` forever. Now sets a real lease (`TASK_LEASE_MS`, default 60s) and increments `attempt_count`/`last_attempt_at` on every claim. Schema columns (`agents.tasks.locked_by/locked_until/attempt_count/last_attempt_at`) already existed in `infra/postgres/init.sql` — no migration needed. | Not verified against a live Postgres in this pass (Docker unavailable here) — the fix compiles and the unrelated in-memory-backed test suite still passes, but the actual `FOR UPDATE SKIP LOCKED` + lease SQL has no automated test coverage anywhere in the repo. No bounded-retry/incident escalation when `attempt_count` exceeds a threshold (see Incident Management below). |
 | `DrizzleTasksRepository` (dead code) | COMPLETE | — | Deleted. Orphaned Phase-0 scaffold file, not wired into `agents.module.ts`, not DI-resolvable, never updated when `TasksRepository` grew `claimNext`/`releaseExpiredLeases` — this was the actual CI build failure (`TS2420`). | None — it's gone. |
-| Task-worker executor registry | PARTIAL | `TaskWorkerService` has a real claim/execute loop, gated by `TASK_WORKER_ENABLED` | Not touched this pass | Only one executor is registered (`health_check`). All domain task types (`create_invoice`, `create_quotation`, etc.) are correctly failed as "no executor registered" rather than faked, but that also means the worker currently does no real domain work — services that create these tasks set their own status directly, bypassing the worker entirely. |
+| Task-worker executor registry | PARTIAL | `TaskExecutorRegistry` + finance executors (`create_quotation`, `create_invoice`, `record_payment`) | 2026-11-21: finance executors now receive real `quoteId`/`invoiceId` (previously nothing created them, so every finance executor returned `skipped`). Invoice executor no longer regresses a `paid` invoice back to `sent`. | Non-finance domain task types still have no executor. "sent" means owner-authorised dispatch, not confirmed email/WhatsApp delivery. |
 | `WhatsappService` (Baileys) | PARTIAL (was BLOCKED) | Real Baileys dynamic-import + Twilio HTTP fallback logic exists | **Fixed the DI-wiring bug**: `WhatsappService` had no provider in any imported module, so `DirectorService`'s `@Optional()` injection always silently resolved to `undefined`. Added `NotificationsModule` (`forwardRef` with `DirectorModule`, since the two services depend on each other) so the provider actually exists. Added regression tests proving it now resolves through the real module graph and is actually called by `sendWhatsappAlert`. | Baileys itself still needs a real WhatsApp QR-code pairing session to actually send messages (unrelated external setup, not a code gap) — this fix only ensures the code path is reachable at all. |
 
 ## AI Gateway
@@ -43,9 +43,9 @@ service claims about itself.
 
 | Area | Status | What exists | What was completed this pass | What remains |
 |---|---|---|---|---|
-| PayFast URL generation | COMPLETE | Real MD5-signed redirect URL per PayFast spec; hard-fails without configured merchant ID/callback URLs | Not touched | CONFIGURATION_REQUIRED: needs a real PayFast merchant account (sandbox or production) to test end-to-end. |
-| Payment verification | NOT_IMPLEMENTED | `recordPayment` explicitly returns "confirmation requires gateway/bank verification" — no fake "paid" status | Not touched | No PayFast ITN/webhook handler exists anywhere in the codebase to actually receive and verify a payment server-side. This is the single biggest gap in the finance flow per the project's own "reality-first" rule. |
-| Quotes/invoices/receipts persistence | NOT_IMPLEMENTED | `commerce.quotes/invoices/payments/receipts` tables exist in `infra/postgres/init.sql`; `FinanceService` never inserts into them | Not touched | `FinanceService` only creates a `Task` and routes through approval — no code path anywhere writes a real row into these tables. This is a real functionality gap (not a fake-success pattern — nothing claims it succeeded), but it means finance has no actual persisted business records yet. |
+| PayFast URL generation | COMPLETE | Real MD5-signed redirect URL per PayFast spec | 2026-11-21: **fixed** — never sent `merchant_key` (PayFast rejects checkouts without it) and had no `m_payment_id`, so an ITN could never be matched to an invoice. Now sends both, in PayFast's documented attribute order; signature verified by test. New env var `PAYFAST_MERCHANT_KEY`. | CONFIGURATION_REQUIRED: needs a real PayFast merchant account (sandbox or production) to test end-to-end. |
+| Payment verification (PayFast ITN) | COMPLETE (code) / CONFIGURATION_REQUIRED (merchant) | `POST /finance/payfast/notify` (`payfast-itn.service.ts`) | 2026-11-21: built. Records a payment only after all of PayFast's documented checks pass: MD5 signature over raw posted field order + passphrase, source IP resolved from PayFast hosts (`PAYFAST_VERIFY_SOURCE_IP`, needs `TRUST_PROXY` behind Traefik), `merchant_id` match, `amount_gross` == outstanding balance, and PayFast's own `/eng/query/validate` returning `VALID`. Atomic transaction writes reconciled payment + `amount_paid` + `paid` status + receipt row; idempotent on `pf_payment_id` (a PayFast retry gets 200 `duplicate`, not a double count). 11 unit tests + 4 real-Postgres tests; live-smoked against PayFast's real sandbox validate endpoint (correctly refused a payment it never processed). | A genuine sandbox checkout end-to-end needs a publicly reachable `PAYFAST_NOTIFY_URL` (deployed API or tunnel). Manual payments (`POST /finance/payments`) are stored unreconciled and never mark an invoice paid. |
+| Quotes/invoices/receipts persistence | COMPLETE | `FinanceRepository` | 2026-11-21: `FinanceService` now inserts a draft quote/invoice row before creating the task (the November repository existed but was never injected). Receipts are issued by the verified-payment transaction. Verified against a real Postgres (insert, status transition, partial payment, full payment, replay, rollback-on-failure). | No PDF generation (`pdf_url` stays null). No list/read endpoints for quotes/invoices yet. |
 | Financial forecasting/analytics | COMPLETE (honest) | `generateForecast`, `AnalyticsService`, `DataAnalystService` | Not touched | Correctly return `not_available` rather than inventing revenue/MRR/LTV numbers. Confirmed via inspection. |
 
 ## Integrations
@@ -58,23 +58,23 @@ service claims about itself.
 | Google Drive / Gmail | NOT_IMPLEMENTED (partial OAuth) | `DocumentManager` does a real Google OAuth token refresh call and reports `liveDriveSync: Boolean(accessToken)`, but no actual upload/search/folder-creation calls were found. CONFIGURATION_REQUIRED once built (needs a Google Cloud OAuth app). |
 | WhatsApp (Twilio/Baileys) | PARTIAL | Both adapters have real HTTP/library calls; `WhatsappService` is now correctly wired into the DI graph (see Core runtime table above) — CONFIGURATION_REQUIRED for Baileys to actually connect (needs a real QR-code pairing session) or Twilio (needs `TWILIO_*` credentials). |
 | n8n workflows | PARTIAL (was BLOCKED) | 3 real workflow JSONs exist (lead intake, approval notification, social publish) | **Fixed both bugs this pass**: corrected all three to call `http://api:3001/...` (was `:4000`, would never have reached the API); added `authentication: headerAuth` to each webhook node, referencing a "SAXI Webhook Shared Secret" credential. Corrected `n8n/README.md`, which still described an unbuilt folder structure and claimed no workflows existed. | CONFIGURATION_REQUIRED: the Header Auth credential must be created inside a running n8n instance (n8n credentials are never committed to source) before these webhooks are actually protected — see `n8n/README.md` for the exact steps. Not runtime-verified against a live n8n instance (Docker unavailable in this environment). |
-| PayFast ITN webhook | NOT_IMPLEMENTED | See Finance table above. |
+| PayFast ITN webhook | COMPLETE (code) / CONFIGURATION_REQUIRED | See Finance table above. |
 
 ## Frontend
 
 | Area | Status | Notes |
 |---|---|---|
 | Login, homepage lead form, customer portal | COMPLETE | All three fetch real API endpoints (`/auth/login`, `/sales/leads`, `/portal/:id`), no bypass/demo-token fallback in the actual auth/portal logic. |
-| Admin dashboard | PARTIAL (contains hardcoded fallback data) | Real fetches for approvals/agents/forecast, but falls back to hardcoded numbers (`projectedRevenue: 150000`, `netProfit: 115000`, agent count `27`) when the live fetch returns empty/falsy — these fallbacks display as if real. Not fixed this pass — flagged. |
+| Admin dashboard | COMPLETE (honest) | 2026-11-21: removed all invented numbers (revenue 150000 / profit 115000 / agent count 27) and the hardcoded "API Live" / "WhatsApp Active" badges (which also hardcoded a personal phone number). Found the real root cause too: the dashboard never sent the JWT, so every authenticated call 401'd and **only** the fake numbers were ever shown. Now sends `Authorization: Bearer`, redirects to login on 401, sign-out clears the token, and shows "Not available" / real integration-config state (new authenticated `GET /health/integrations`, booleans only). |
 | Command Center / natural-language interface | NOT_IMPLEMENTED | The admin page is labeled "Operations Director Command Center" but there is no chat/NL input anywhere in the frontend — it's a label only. |
-| Leftover demo content | NOT_IMPLEMENTED (cleanup needed) | Homepage hardcodes a fake demo portal link (`proj-1001` / `token-saxi-secret-1001`); a stray `.claude/worktrees/phase-0-scaffold/apps/web/.env.local` with a placeholder `NEXTAUTH_SECRET` exists but is unreferenced by any current code (residue from abandoned scaffolding, not an active exposure). Not cleaned up this pass. |
+| Leftover demo content | COMPLETE | 2026-11-21: homepage demo-portal link replaced with Team Sign In; portal placeholder no longer suggests a token format. |
 
 ## Infrastructure
 
 | Area | Status | Notes |
 |---|---|---|
-| `docker-compose.yml` | PARTIAL | 11 services wired with env interpolation (no baked-in secrets), but zero `healthcheck:` blocks anywhere and `depends_on` doesn't gate on readiness — `api`/`n8n`/`web` can start before Postgres is actually accepting connections. Dev-only (no TLS entrypoint). Not touched this pass. |
-| `infra/postgres/init.sql` | COMPLETE (schema) | Real DDL across 6 schemas; `core.audit_log` is genuinely append-only (DB trigger blocks UPDATE/DELETE unconditionally). Two overlapping agent-registry seed blocks with an acknowledged-intentional overwrite — a minor smell, not a bug. |
+| `docker-compose.yml` | PARTIAL | 2026-11-21: healthchecks added for postgres (`pg_isready`), redis (`ping`) and api (`/health`); n8n/api/web now `depends_on: condition: service_healthy`. `compose config` validates. Still dev-only (no TLS entrypoint); not brought up end-to-end this pass (Docker Desktop's WSL engine failed to start on this machine). |
+| `infra/postgres/init.sql` | COMPLETE (schema) — **was broken since 2026-09-23** | **2026-11-21: fixed a critical bug** — commit `4efee82` mangled the audit trigger's `$$` dollar-quoting to `$`, a syntax error. The Postgres image runs init with `ON_ERROR_STOP`, so every fresh database since then aborted at line 104 and never created the commerce/agents/knowledge/analytics/content schemas. Fixed and verified: the full file now applies cleanly (6 schemas). CI now applies it to a real pgvector Postgres on every push so this can't silently recur. | Real DDL across 6 schemas; `core.audit_log` is genuinely append-only (DB trigger blocks UPDATE/DELETE unconditionally). Two overlapping agent-registry seed blocks with an acknowledged-intentional overwrite — a minor smell, not a bug. |
 | Database migrations | NOT_IMPLEMENTED | The project relies entirely on `init.sql`; there is no migration/versioning tool. Any future schema change has no safe upgrade path for an existing database. |
 | Prometheus/Grafana | PARTIAL | Only scrapes `api:3001` and `n8n:5678`; no exporters for Postgres/Redis/Ollama/Traefik, no alerting rules. |
 
@@ -111,7 +111,7 @@ each individually re-verified line-by-line against the "no fake success" rule.
 
 ## Not implemented
 
-- PayFast ITN/webhook verification, real quote/invoice/receipt persistence, incident
+- Incident
   management, database migrations tooling, the natural-language Command Center, real
   GitHub-diff-based code review, Docker healthchecks, CI lint/typecheck/security-gate
   enforcement.
@@ -121,3 +121,28 @@ each individually re-verified line-by-line against the "no fake success" rule.
 - Docker Desktop is not running here, so nothing involving a live Postgres, Redis, n8n, or
   Ollama instance was runtime-verified this pass — only compiled/tested against the
   in-memory/mocked code paths, same as CI.
+
+## 2026-11-21 pass — verified results
+
+- Unit/integration: 129 tests across all 3 workspaces pass (api 106 / 23 suites, incl. the
+  new `*.pg.spec.ts` suites run against a real PostgreSQL 18 with the real `init.sql`).
+- `tsc --noEmit` clean for api and web; `nest`/`next` production builds succeed.
+- Live HTTP smoke test (built API on a real Postgres): `/health/integrations` 401 without
+  token / 200 with; `POST /finance/invoices` wrote a real `draft` row; checkout URL carries
+  `merchant_key` + `m_payment_id`; a correctly signed ITN reached the public endpoint without a
+  JWT and was refused by PayFast's real sandbox `/eng/query/validate` with nothing written; a
+  forged signature was rejected; other finance routes still require auth.
+- Caveat: the local Postgres had no pgvector, so the `vector(1024)` column and `hnsw` index were
+  stubbed in a scratch copy for that run only. CI's new job uses the real pgvector image and
+  the unmodified file.
+- Docker Desktop's WSL engine failed to start on this machine (`0xc00000fd`, low free RAM), so
+  the full compose stack (n8n/Ollama/Redis) is still not runtime-verified.
+
+## Still not implemented (as of 2026-11-21)
+
+- Natural-language Command Center in the frontend, database migration tooling, incident
+  management/escalation on repeated task failures, Google Drive/Gmail adapters, Docker build
+  executor, real test executor for QA, AI-generated (vs template) marketing/dev-brief content,
+  quote/invoice PDF generation and list endpoints, real GitHub-diff-based code review.
+- New env vars to add to `.env.example`: `PAYFAST_MERCHANT_KEY`, `PAYFAST_VERIFY_SOURCE_IP`
+  (default `true`), `TRUST_PROXY` (compose default `1`).
