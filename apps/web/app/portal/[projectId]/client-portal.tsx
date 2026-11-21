@@ -136,7 +136,7 @@ export default function CustomerPortalClient({ projectId }: { projectId: string 
                 type="text"
                 value={inputToken}
                 onChange={(e) => setInputToken(e.target.value)}
-                placeholder="Enter Access Token e.g. token-saxi-secret-1001"
+                placeholder="Enter the access token from your project email"
                 className="w-full bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 outline-none focus:border-indigo-500 font-mono"
                 required
               />

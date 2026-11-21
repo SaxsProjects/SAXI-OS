@@ -101,10 +101,10 @@ export default function HomePage() {
             Start Your Project Today ➔
           </a>
           <a
-            href="/portal/proj-1001?token=token-saxi-secret-1001"
+            href="/login"
             className="glass-card text-gray-200 font-bold text-sm px-8 py-4 rounded-2xl border border-gray-700 hover:border-indigo-500/40 transition"
           >
-            View Demo Client Portal 🔒
+            Team Sign In 🔒
           </a>
         </div>
       </section>

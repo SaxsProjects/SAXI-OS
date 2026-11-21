@@ -28,41 +28,58 @@ export default function AdminDashboardPage() {
   const [agents, setAgents] = useState<AgentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actionStatus, setActionStatus] = useState<string>('');
-  const [revenueData, setRevenueData] = useState<{ projectedRevenue: number; netProfit: number }>({
-    projectedRevenue: 150000.0,
-    netProfit: 115000.0,
-  });
+  // null = not loaded / unavailable. Never substitute invented numbers.
+  const [forecast, setForecast] = useState<{ status: string; message?: string; projectedRevenue?: number; netProfit?: number } | null>(null);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [integrations, setIntegrations] = useState<Record<string, { configured: boolean; requires: string[] }> | null>(null);
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+  const authFetch = async (path: string, init: RequestInit = {}) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('saxi_token') : null;
+    if (!token) {
+      window.location.href = '/login';
+      throw new Error('Not signed in');
+    }
+    const res = await fetch(`${apiUrl}${path}`, {
+      ...init,
+      headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+      localStorage.removeItem('saxi_token');
+      window.location.href = '/login';
+      throw new Error('Session expired');
+    }
+    return res;
+  };
+
+  const signOut = () => {
+    localStorage.removeItem('saxi_token');
+    window.location.href = '/login';
+  };
 
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      // Fetch Live Approvals
-      const approvalsRes = await fetch(`${apiUrl}/director/approvals?status=pending`);
-      if (approvalsRes.ok) {
-        const data = await approvalsRes.json();
-        setApprovals(data);
+      const health = await fetch(`${apiUrl}/health`).catch(() => null);
+      setApiOnline(Boolean(health?.ok));
+      if (!health?.ok) {
+        setActionStatus(`API unreachable at ${apiUrl}`);
+        return;
       }
 
-      // Fetch Agents Registry
-      const agentsRes = await fetch(`${apiUrl}/director/agents`);
-      if (agentsRes.ok) {
-        const data = await agentsRes.json();
-        setAgents(data);
-      }
-
-      // Fetch Forecast Data
-      const forecastRes = await fetch(`${apiUrl}/finance/forecast?period=Q4-2026`);
-      if (forecastRes.ok) {
-        const data = await forecastRes.json();
-        setRevenueData({
-          projectedRevenue: data.projectedRevenue || 150000.0,
-          netProfit: data.netProfit || 115000.0,
-        });
-      }
+      const [approvalsRes, agentsRes, forecastRes, integrationsRes] = await Promise.all([
+        authFetch('/director/approvals?status=pending'),
+        authFetch('/director/agents'),
+        authFetch('/finance/forecast?period=Q4-2026'),
+        authFetch('/health/integrations'),
+      ]);
+      if (approvalsRes.ok) setApprovals(await approvalsRes.json());
+      if (agentsRes.ok) setAgents(await agentsRes.json());
+      setForecast(forecastRes.ok ? await forecastRes.json() : null);
+      setIntegrations(integrationsRes.ok ? await integrationsRes.json() : null);
     } catch (err: any) {
-      setActionStatus(`API Connection Warning: Could not reach NestJS server at ${apiUrl}`);
+      setActionStatus(`Error loading dashboard: ${err.message}`);
     } finally {
       setIsLoading(false);
     }
@@ -75,7 +92,7 @@ export default function AdminDashboardPage() {
   const handleDecision = async (id: string, decision: 'approve' | 'reject') => {
     setActionStatus(`Executing ${decision} for approval ${id}...`);
     try {
-      const res = await fetch(`${apiUrl}/director/approvals/${id}/decision`, {
+      const res = await authFetch(`/director/approvals/${id}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, note: `Decided via SAXI OS Web Admin Dashboard` }),
@@ -107,10 +124,9 @@ export default function AdminDashboardPage() {
         }),
       });
 
-      if (res.ok) {
-        setActionStatus('✅ Test Lead successfully ingested into Sales & BA Agents pipeline!');
-        fetchData();
-      }
+      if (!res.ok) throw new Error(`Lead intake failed (HTTP ${res.status})`);
+      setActionStatus('✅ Test lead ingested into the Sales & BA pipeline.');
+      fetchData();
     } catch (err: any) {
       setActionStatus(`❌ Error: ${err.message}`);
     }
@@ -132,9 +148,9 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="flex items-center space-x-4">
-            <div className="hidden sm:flex items-center space-x-2 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-full text-xs text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>API Live (Port 3001)</span>
+            <div className={`hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs border ${apiOnline ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : apiOnline === false ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' : 'bg-gray-800 border-gray-700 text-gray-400'}`}>
+              <span className={`w-2 h-2 rounded-full ${apiOnline ? 'bg-emerald-400 animate-pulse' : apiOnline === false ? 'bg-rose-400' : 'bg-gray-500'}`}></span>
+              <span>{apiOnline ? 'API online' : apiOnline === false ? 'API offline' : 'Checking API…'}</span>
             </div>
             <button
               onClick={fetchData}
@@ -142,12 +158,12 @@ export default function AdminDashboardPage() {
             >
               Refresh
             </button>
-            <a
-              href="/login"
+            <button
+              onClick={signOut}
               className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs px-3.5 py-2 rounded-xl transition border border-rose-500/20"
             >
               Sign Out
-            </a>
+            </button>
           </div>
         </div>
       </header>
@@ -165,8 +181,19 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div className="glass-panel p-6 rounded-2xl border-l-4 border-l-blue-500">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Projected Revenue</p>
-            <h3 className="text-2xl font-black text-white mt-1">ZAR {revenueData.projectedRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}</h3>
-            <p className="text-xs text-emerald-400 mt-2">↑ Net Profit ZAR {revenueData.netProfit.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}</p>
+            {typeof forecast?.projectedRevenue === 'number' ? (
+              <>
+                <h3 className="text-2xl font-black text-white mt-1">ZAR {forecast.projectedRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}</h3>
+                {typeof forecast.netProfit === 'number' && (
+                  <p className="text-xs text-emerald-400 mt-2">Net profit ZAR {forecast.netProfit.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}</p>
+                )}
+              </>
+            ) : (
+              <>
+                <h3 className="text-2xl font-black text-gray-500 mt-1">Not available</h3>
+                <p className="text-xs text-gray-400 mt-2">{forecast?.message ?? 'No forecast data loaded.'}</p>
+              </>
+            )}
           </div>
 
           <div className="glass-panel p-6 rounded-2xl border-l-4 border-l-amber-500">
@@ -177,14 +204,24 @@ export default function AdminDashboardPage() {
 
           <div className="glass-panel p-6 rounded-2xl border-l-4 border-l-indigo-500">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Registered AI Agents</p>
-            <h3 className="text-2xl font-black text-indigo-300 mt-1">{agents.length > 0 ? agents.length : 27}</h3>
-            <p className="text-xs text-gray-400 mt-2">Autonomous Registry</p>
+            <h3 className="text-2xl font-black text-indigo-300 mt-1">{isLoading ? '…' : agents.length}</h3>
+            <p className="text-xs text-gray-400 mt-2">From live registry</p>
           </div>
 
           <div className="glass-panel p-6 rounded-2xl border-l-4 border-l-emerald-500">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">WhatsApp 2-Way Engine</p>
-            <h3 className="text-2xl font-black text-emerald-400 mt-1">Active</h3>
-            <p className="text-xs text-gray-400 mt-2">Alerts ➔ 0714135824</p>
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Integrations configured</p>
+            {integrations ? (
+              <>
+                <h3 className="text-2xl font-black text-emerald-400 mt-1">
+                  {Object.values(integrations).filter((i) => i.configured).length} / {Object.keys(integrations).length}
+                </h3>
+                <p className="text-xs text-gray-400 mt-2 truncate" title={Object.entries(integrations).filter(([, i]) => !i.configured).map(([k]) => k).join(', ')}>
+                  Missing: {Object.entries(integrations).filter(([, i]) => !i.configured).map(([k]) => k).join(', ') || 'none'}
+                </p>
+              </>
+            ) : (
+              <h3 className="text-2xl font-black text-gray-500 mt-1">Unknown</h3>
+            )}
           </div>
         </div>
 
