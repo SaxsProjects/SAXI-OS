@@ -32,8 +32,42 @@ jobs:
       - name: Build Production Apps
         run: npm run build --workspace=apps/web && npm run build --workspace=apps/api
 
+      - name: Type check (API + web, no emit)
+        run: npx tsc --noEmit -p apps/api/tsconfig.json && npx tsc --noEmit -p apps/web/tsconfig.json
+
       - name: Security audit (report only)
         run: npm audit --audit-level=critical --omit=dev || true
 
       - name: Deployment Success Summary
         run: echo "SAXI OS validation pipeline passed. Production deployment still requires configured infrastructure and secrets."
+
+  postgres-integration:
+    # Applies the real infra/postgres/init.sql to a real pgvector Postgres and runs the
+    # *.pg.spec.ts suites (finance transactions, task leases) against actual SQL.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: saxi
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: saxi
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U saxi -d saxi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      INTEGRATION_DATABASE_URL: postgres://saxi:ci_only_password@localhost:5432/saxi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build --workspace=@saxi-os/agent-contracts && npm run build --workspace=@saxi-os/ai-gateway
+      - name: Apply init.sql (fails the build on any SQL error)
+        run: psql "$INTEGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f infra/postgres/init.sql
+      - name: Run Postgres integration specs
+        run: npx jest --runInBand --forceExit 'pg\.spec\.ts$'
+        working-directory: apps/api
