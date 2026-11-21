@@ -101,11 +101,11 @@ create table core.audit_log (
   created_at timestamptz not null default now()
 );
 
-create or replace function core.prevent_audit_log_mutation() returns trigger language plpgsql as $
+create or replace function core.prevent_audit_log_mutation() returns trigger language plpgsql as $$
 begin
   raise exception 'audit_log is append-only';
 end;
-$;
+$$;
 
 drop trigger if exists audit_log_immutable on core.audit_log;
 create trigger audit_log_immutable
