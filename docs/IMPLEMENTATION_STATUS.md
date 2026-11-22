@@ -144,5 +144,5 @@ each individually re-verified line-by-line against the "no fake success" rule.
   management/escalation on repeated task failures, Google Drive/Gmail adapters, Docker build
   executor, real test executor for QA, AI-generated (vs template) marketing/dev-brief content,
   quote/invoice PDF generation and list endpoints, real GitHub-diff-based code review.
-- New env vars to add to `.env.example`: `PAYFAST_MERCHANT_KEY`, `PAYFAST_VERIFY_SOURCE_IP`
+- New env vars (added to `.env.example` in 05fd417): `PAYFAST_MERCHANT_KEY`, `PAYFAST_VERIFY_SOURCE_IP`
   (default `true`), `TRUST_PROXY` (compose default `1`).
