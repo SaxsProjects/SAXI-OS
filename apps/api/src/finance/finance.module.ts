@@ -6,11 +6,12 @@ import { FinanceService } from './finance.service';
 import { FinanceRepository } from './finance.repository';
 import { FinanceTaskExecutorsService } from './finance-task-executors.service';
 import { PayfastItnService } from './payfast-itn.service';
+import { FinancePdfService } from './finance-pdf.service';
 
 @Module({
   imports: [AgentsModule, DirectorModule],
   controllers: [FinanceController],
-  providers: [FinanceService, FinanceRepository, FinanceTaskExecutorsService, PayfastItnService],
+  providers: [FinanceService, FinanceRepository, FinanceTaskExecutorsService, PayfastItnService, FinancePdfService],
   exports: [FinanceService, FinanceRepository],
 })
 export class FinanceModule {}

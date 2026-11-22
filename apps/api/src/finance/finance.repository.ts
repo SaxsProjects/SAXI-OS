@@ -51,6 +51,40 @@ export interface InsertInvoiceInput {
   dueDate?: string;
 }
 
+export interface FinanceDocument {
+  kind: 'invoice' | 'quote';
+  id: string;
+  number: string;
+  status: string;
+  type?: string;
+  lineItems: Array<{ description: string; amount: number }>;
+  subtotal: number;
+  tax: number;
+  total: number;
+  amountPaid: number;
+  currency: string;
+  issuedAt: string;
+  /** Invoice due date or quote valid-until date (YYYY-MM-DD). */
+  dueDate: string | null;
+  projectName: string | null;
+  customer: { businessName: string; contactName: string | null; email: string | null } | null;
+}
+
+export interface FinanceListItem {
+  id: string;
+  number: string;
+  status: string;
+  total: number;
+  amountPaid: number;
+  createdAt: string;
+}
+
+/** pg returns `date` columns as local-midnight Date objects; format without a UTC shift. */
+function toIsoDate(d: Date | string): string {
+  if (typeof d === 'string') return d.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export interface InvoiceDetail extends InvoiceRecord {
   amountPaid: number;
 }
@@ -91,6 +125,80 @@ export class FinanceRepository {
   private readonly memoryInvoices = new Map<string, InvoiceRecord>();
   private readonly memoryPayments = new Map<string, PaymentRecord>();
   private readonly memoryAmountPaid = new Map<string, number>();
+  private readonly memoryQuoteInputs = new Map<string, InsertQuoteInput & { createdAt: string }>();
+  private readonly memoryInvoiceInputs = new Map<string, InsertInvoiceInput & { createdAt: string }>();
+
+  /** Full document data (line items, customer, project) for rendering a quote or invoice. */
+  async getDocument(kind: 'invoice' | 'quote', id: string): Promise<FinanceDocument | null> {
+    if (this.pool) {
+      const sql = kind === 'invoice'
+        ? `SELECT i.id, i.invoice_number AS number, i.status, i.type, i.line_items, i.subtotal, i.tax, i.total, i.amount_paid,
+                  'ZAR' AS currency, i.due_date AS date_due, i.created_at, p.name AS project_name,
+                  c.business_name, c.contact_name, c.email
+             FROM commerce.invoices i
+             JOIN core.projects p ON p.id = i.project_id
+             JOIN core.customers c ON c.id = p.customer_id
+            WHERE i.id = $1`
+        : `SELECT q.id, q.quote_number AS number, q.status, NULL AS type, q.line_items, q.subtotal, q.tax, q.total, 0 AS amount_paid,
+                  q.currency, q.valid_until AS date_due, q.created_at, p.name AS project_name,
+                  c.business_name, c.contact_name, c.email
+             FROM commerce.quotes q
+             JOIN core.projects p ON p.id = q.project_id
+             JOIN core.customers c ON c.id = q.customer_id
+            WHERE q.id = $1`;
+      const result = await this.pool.query(sql, [id]);
+      const r = result.rows[0];
+      if (!r) return null;
+      return {
+        kind, id: r.id, number: r.number, status: r.status, type: r.type ?? undefined,
+        lineItems: Array.isArray(r.line_items) ? r.line_items : [],
+        subtotal: Number(r.subtotal), tax: Number(r.tax), total: Number(r.total), amountPaid: Number(r.amount_paid),
+        currency: r.currency ?? 'ZAR', issuedAt: new Date(r.created_at).toISOString(),
+        dueDate: r.date_due ? toIsoDate(r.date_due) : null,
+        projectName: r.project_name, customer: { businessName: r.business_name, contactName: r.contact_name, email: r.email },
+      };
+    }
+    if (kind === 'invoice') {
+      const rec = this.memoryInvoices.get(id);
+      const input = this.memoryInvoiceInputs.get(id);
+      if (!rec || !input) return null;
+      return {
+        kind, id, number: rec.invoiceNumber, status: rec.status, type: input.type, lineItems: input.lineItems,
+        subtotal: input.subtotal, tax: input.tax, total: input.total, amountPaid: this.memoryAmountPaid.get(id) ?? 0,
+        currency: 'ZAR', issuedAt: input.createdAt, dueDate: input.dueDate ?? null, projectName: null, customer: null,
+      };
+    }
+    const rec = this.memoryQuotes.get(id);
+    const input = this.memoryQuoteInputs.get(id);
+    if (!rec || !input) return null;
+    return {
+      kind, id, number: rec.quoteNumber, status: rec.status, lineItems: input.lineItems,
+      subtotal: input.subtotal, tax: input.tax, total: input.total, amountPaid: 0,
+      currency: 'ZAR', issuedAt: input.createdAt, dueDate: input.validUntil ?? null, projectName: null, customer: null,
+    };
+  }
+
+  async listDocuments(kind: 'invoice' | 'quote', opts: { status?: string; limit?: number } = {}): Promise<FinanceListItem[]> {
+    const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 200);
+    if (this.pool) {
+      const table = kind === 'invoice' ? 'commerce.invoices' : 'commerce.quotes';
+      const numberCol = kind === 'invoice' ? 'invoice_number' : 'quote_number';
+      const paidCol = kind === 'invoice' ? 'amount_paid' : '0';
+      const result = await this.pool.query(
+        `SELECT id, ${numberCol} AS number, status, total, ${paidCol} AS amount_paid, created_at
+           FROM ${table}
+          WHERE ($1::text IS NULL OR status = $1)
+          ORDER BY created_at DESC
+          LIMIT $2`,
+        [opts.status ?? null, limit],
+      );
+      return result.rows.map((r) => ({ id: r.id, number: r.number, status: r.status, total: Number(r.total), amountPaid: Number(r.amount_paid), createdAt: new Date(r.created_at).toISOString() }));
+    }
+    const rows = kind === 'invoice'
+      ? [...this.memoryInvoices.values()].map((r) => ({ id: r.id, number: r.invoiceNumber, status: r.status as string, total: r.total, amountPaid: this.memoryAmountPaid.get(r.id) ?? 0, createdAt: this.memoryInvoiceInputs.get(r.id)?.createdAt ?? '' }))
+      : [...this.memoryQuotes.values()].map((r) => ({ id: r.id, number: r.quoteNumber, status: r.status as string, total: r.total, amountPaid: 0, createdAt: this.memoryQuoteInputs.get(r.id)?.createdAt ?? '' }));
+    return rows.filter((r) => !opts.status || r.status === opts.status).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  }
 
   async insertQuote(input: InsertQuoteInput): Promise<QuoteRecord> {
     if (this.pool) {
@@ -105,6 +213,7 @@ export class FinanceRepository {
     }
     const record: QuoteRecord = { id: randomUUID(), quoteNumber: input.quoteNumber, status: 'draft', total: input.total };
     this.memoryQuotes.set(record.id, record);
+    this.memoryQuoteInputs.set(record.id, { ...input, createdAt: new Date().toISOString() });
     return record;
   }
 
@@ -136,6 +245,7 @@ export class FinanceRepository {
     }
     const record: InvoiceRecord = { id: randomUUID(), invoiceNumber: input.invoiceNumber, status: 'draft', total: input.total };
     this.memoryInvoices.set(record.id, record);
+    this.memoryInvoiceInputs.set(record.id, { ...input, createdAt: new Date().toISOString() });
     return record;
   }
 

@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
+
+interface PdfResponse { set(headers: Record<string, string>): void; end(body: Buffer): void }
 import { FinanceService, CreateInvoicePayload, CreateQuotePayload } from './finance.service';
 import { PayfastItnService } from './payfast-itn.service';
 
@@ -35,6 +37,47 @@ export class FinanceController {
     const outcome = await this.payfastItnService.handle(PayfastItnService.parseBody(raw), req.ip);
     if (!outcome.ok) throw new BadRequestException(outcome.reason);
     return outcome;
+  }
+
+  @Get('invoices')
+  listInvoices(@Query('status') status?: string, @Query('limit') limit?: string) {
+    return this.financeService.listDocuments('invoice', status, limit ? Number(limit) : undefined);
+  }
+
+  @Get('invoices/:id')
+  getInvoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.financeService.getDocument('invoice', id);
+  }
+
+  @Get('invoices/:id/pdf')
+  async invoicePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: PdfResponse) {
+    this.sendPdf(res, await this.financeService.renderPdf('invoice', id));
+  }
+
+  @Get('quotes')
+  listQuotes(@Query('status') status?: string, @Query('limit') limit?: string) {
+    return this.financeService.listDocuments('quote', status, limit ? Number(limit) : undefined);
+  }
+
+  @Get('quotes/:id')
+  getQuote(@Param('id', ParseUUIDPipe) id: string) {
+    return this.financeService.getDocument('quote', id);
+  }
+
+  @Get('quotes/:id/pdf')
+  async quotePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: PdfResponse) {
+    this.sendPdf(res, await this.financeService.renderPdf('quote', id));
+  }
+
+  private sendPdf(res: PdfResponse, { filename, pdf }: { filename: string; pdf: Buffer }) {
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Length': String(pdf.length),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(pdf);
   }
 
   @Get('forecast')

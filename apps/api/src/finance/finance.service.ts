@@ -1,8 +1,12 @@
-import { Injectable, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DirectorService } from '../director/director.service';
 import { TasksService } from '../agents/tasks.service';
-import { FinanceRepository } from './finance.repository';
+import { FinanceDocument, FinanceRepository } from './finance.repository';
+import { FinancePdfService } from './finance-pdf.service';
+
+const INVOICE_STATUSES = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
+const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'expired'];
 
 export interface CreateInvoicePayload {
   projectId: string; customerId?: string; quoteId?: string; invoiceNumber: string;
@@ -47,6 +51,7 @@ export class FinanceService {
     private readonly tasksService: TasksService,
     private readonly directorService: DirectorService,
     private readonly financeRepository: FinanceRepository,
+    private readonly pdfService: FinancePdfService,
   ) {}
 
   /**
@@ -130,6 +135,35 @@ export class FinanceService {
     const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'record_payment', payload: { ...payload, paymentId: payment.id } as unknown as Record<string, unknown>, requestedBy });
     await this.tasksService.updateStatus(task.id, 'queued');
     return { taskId: task.id, paymentId: payment.id, reconciled: false, status: 'queued', message: 'Payment recorded as unreconciled; confirmation requires gateway/bank verification.' };
+  }
+
+  async listDocuments(kind: 'invoice' | 'quote', status?: string, limit?: number) {
+    const allowed = kind === 'invoice' ? INVOICE_STATUSES : QUOTE_STATUSES;
+    if (status && !allowed.includes(status)) throw new BadRequestException(`status must be one of: ${allowed.join(', ')}`);
+    return this.financeRepository.listDocuments(kind, { status, limit });
+  }
+
+  async getDocument(kind: 'invoice' | 'quote', id: string): Promise<FinanceDocument> {
+    const doc = await this.financeRepository.getDocument(kind, id);
+    if (!doc) throw new NotFoundException(`${kind === 'invoice' ? 'Invoice' : 'Quote'} ${id} not found`);
+    return doc;
+  }
+
+  /**
+   * Renders the persisted document. For an unpaid invoice with PayFast configured, embeds a
+   * checkout link for the *outstanding balance* (which is exactly what the ITN handler will
+   * accept as amount_gross), tied to the invoice via m_payment_id.
+   */
+  async renderPdf(kind: 'invoice' | 'quote', id: string): Promise<{ filename: string; pdf: Buffer }> {
+    const doc = await this.getDocument(kind, id);
+    let payUrl: string | undefined;
+    const balance = Math.round((doc.total - doc.amountPaid) * 100) / 100;
+    if (kind === 'invoice' && this.payfastConfigured && balance > 0 && !['paid', 'cancelled'].includes(doc.status)) {
+      payUrl = this.generatePayFastUrl(balance, `Invoice ${doc.number}`, `SAXS Projects Invoice ${doc.number}`, doc.id);
+    }
+    const pdf = await this.pdfService.render(doc, { payUrl });
+    const safeNumber = doc.number.replace(/[^A-Za-z0-9._-]/g, '_');
+    return { filename: `${kind === 'invoice' ? 'Invoice' : 'Quotation'}-${safeNumber}.pdf`, pdf };
   }
 
   async generateForecast(period: string) {

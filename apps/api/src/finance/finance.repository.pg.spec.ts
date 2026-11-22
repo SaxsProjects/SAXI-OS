@@ -57,6 +57,19 @@ describePg('FinanceRepository against real Postgres', () => {
     expect(r).toMatchObject({ duplicate: false, invoiceStatus: 'paid' });
   });
 
+  it('getDocument joins line items, customer and project; listDocuments filters and orders', async () => {
+    const inv = await repo.insertInvoice({ projectId, invoiceNumber: `INV-D-${suffix}`, type: 'milestone', lineItems: [{ description: 'Design', amount: 700 }, { description: 'Build', amount: 300 }], subtotal: 1000, tax: 150, total: 1150, dueDate: '2026-12-31' });
+    const doc = await repo.getDocument('invoice', inv.id);
+    expect(doc).toMatchObject({ number: `INV-D-${suffix}`, type: 'milestone', total: 1150, amountPaid: 0, currency: 'ZAR', dueDate: '2026-12-31', projectName: 'IT Project', customer: { businessName: `IT Customer ${suffix}` } });
+    expect(doc!.lineItems).toHaveLength(2);
+    const q = await repo.insertQuote({ projectId, customerId, quoteNumber: `Q-D-${suffix}`, lineItems: [], subtotal: 1, tax: 0, total: 1, validUntil: '2027-01-15' });
+    expect(await repo.getDocument('quote', q.id)).toMatchObject({ kind: 'quote', dueDate: '2027-01-15', currency: 'ZAR' });
+    expect(await repo.getDocument('invoice', '00000000-0000-4000-8000-0000000000ff')).toBeNull();
+    const drafts = await repo.listDocuments('invoice', { status: 'draft', limit: 200 });
+    expect(drafts.some((d) => d.id === inv.id)).toBe(true);
+    expect(drafts.every((d) => d.status === 'draft')).toBe(true);
+  });
+
   it('a partial payment increments amount_paid but leaves the invoice unpaid', async () => {
     const inv = await repo.insertInvoice({ projectId, invoiceNumber: `INV-P-${suffix}`, type: 'milestone', lineItems: [], subtotal: 2000, tax: 0, total: 2000 });
     const r = await repo.recordVerifiedPayment({ invoiceId: inv.id, amount: 500, method: 'payfast', reference: `pf-p-${suffix}`, receiptNumber: `RCPT-P-${suffix}` });
