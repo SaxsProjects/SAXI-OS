@@ -47,7 +47,7 @@ describe('FinanceService', () => {
   });
 
   it('does not confirm a payment without gateway or bank verification', async () => {
-    const res = await financeService.recordPayment({ invoiceId: 'INV-1001', amount: 3450, paymentMethod: 'payfast', transactionReference: 'PF-9920193' });
+    const res = await financeService.recordPayment({ invoiceId: 'INV-1001', amount: 3450, paymentMethod: 'eft', transactionReference: 'EFT-9920193' });
     expect(res.status).toBe('queued');
     expect(res.message).toContain('verification');
     expect('receiptNumber' in res).toBe(false);
@@ -70,6 +70,10 @@ describe('FinanceService', () => {
     const res = await financeService.recordPayment({ invoiceId: created.invoice.id, amount: 1150, paymentMethod: 'eft', transactionReference: 'EFT-1' });
     expect(res.reconciled).toBe(false);
     expect(res.paymentId).toBeDefined();
+  });
+
+  it('rejects manual payments that claim a gateway method', async () => {
+    await expect(financeService.recordPayment({ invoiceId: 'x', amount: 10, paymentMethod: 'payfast', transactionReference: '1089250' })).rejects.toThrow(BadRequestException);
   });
 
   it('validates required payload fields', async () => {

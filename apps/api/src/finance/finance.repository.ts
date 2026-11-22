@@ -170,13 +170,13 @@ export class FinanceRepository {
   async findPaymentByReference(method: string, reference: string): Promise<PaymentRecord | null> {
     if (this.pool) {
       const result = await this.pool.query(
-        `SELECT id, invoice_id, amount, method, reference, reconciled FROM commerce.payments WHERE method = $1 AND reference = $2 LIMIT 1`,
+        `SELECT id, invoice_id, amount, method, reference, reconciled FROM commerce.payments WHERE method = $1 AND reference = $2 AND reconciled LIMIT 1`,
         [method, reference],
       );
       const row = result.rows[0];
       return row ? { id: row.id, invoiceId: row.invoice_id, amount: Number(row.amount), method: row.method, reference: row.reference, reconciled: row.reconciled } : null;
     }
-    for (const p of this.memoryPayments.values()) if (p.method === method && p.reference === reference) return p;
+    for (const p of this.memoryPayments.values()) if (p.method === method && p.reference === reference && p.reconciled) return p;
     return null;
   }
 
@@ -192,7 +192,7 @@ export class FinanceRepository {
       try {
         await client.query('BEGIN');
         const existing = await client.query(
-          `SELECT id FROM commerce.payments WHERE method = $1 AND reference = $2 LIMIT 1`,
+          `SELECT id FROM commerce.payments WHERE method = $1 AND reference = $2 AND reconciled LIMIT 1`,
           [input.method, input.reference],
         );
         if (existing.rows[0]) {
@@ -227,6 +227,11 @@ export class FinanceRepository {
         };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
+        // Concurrent retry of the same ITN lost the race on payments_reconciled_reference_uq.
+        if ((err as { code?: string; constraint?: string }).code === '23505' && (err as { constraint?: string }).constraint === 'payments_reconciled_reference_uq') {
+          const winner = await this.findPaymentByReference(input.method, input.reference);
+          if (winner) return { duplicate: true, paymentId: winner.id };
+        }
         throw err;
       } finally {
         client.release();

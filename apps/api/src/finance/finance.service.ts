@@ -18,6 +18,8 @@ export interface RecordPaymentPayload {
   transactionReference: string; customerPhone?: string;
 }
 
+const MANUAL_PAYMENT_METHODS: ReadonlyArray<RecordPaymentPayload['paymentMethod']> = ['eft', 'cash'];
+
 /** PayFast URL-encoding: encodeURIComponent with spaces as '+', per PayFast's signature spec. */
 export function payfastEncode(value: string): string {
   return encodeURIComponent(value.trim()).replace(/%20/g, '+');
@@ -121,6 +123,9 @@ export class FinanceService {
    */
   async recordPayment(payload: RecordPaymentPayload, requestedBy = 'system') {
     if (!payload.invoiceId || !Number.isFinite(payload.amount) || payload.amount <= 0 || !payload.transactionReference) throw new BadRequestException('invoiceId, positive amount, and transactionReference are required');
+    // Gateway payments are recorded only by their verified webhook; a manual row with a
+    // gateway method could otherwise pre-claim a real gateway reference.
+    if (!MANUAL_PAYMENT_METHODS.includes(payload.paymentMethod)) throw new BadRequestException(`paymentMethod must be one of: ${MANUAL_PAYMENT_METHODS.join(', ')} (gateway payments are recorded by their webhook)`);
     const payment = await this.financeRepository.insertPayment({ invoiceId: payload.invoiceId, amount: payload.amount, method: payload.paymentMethod, reference: payload.transactionReference });
     const task = await this.tasksService.createTask({ agentKey: 'finance', type: 'record_payment', payload: { ...payload, paymentId: payment.id } as unknown as Record<string, unknown>, requestedBy });
     await this.tasksService.updateStatus(task.id, 'queued');

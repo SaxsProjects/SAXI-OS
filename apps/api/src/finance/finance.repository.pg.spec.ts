@@ -50,6 +50,13 @@ describePg('FinanceRepository against real Postgres', () => {
     expect(receipts.rows[0].n).toBe(1);
   });
 
+  it('an unreconciled manual row sharing the gateway reference does not block the verified payment', async () => {
+    const inv = await repo.insertInvoice({ projectId, invoiceNumber: `INV-U-${suffix}`, type: 'deposit', lineItems: [], subtotal: 50, tax: 0, total: 50 });
+    await repo.insertPayment({ invoiceId: inv.id, amount: 50, method: 'payfast', reference: `pf-u-${suffix}` });
+    const r = await repo.recordVerifiedPayment({ invoiceId: inv.id, amount: 50, method: 'payfast', reference: `pf-u-${suffix}`, receiptNumber: `RCPT-U-${suffix}` });
+    expect(r).toMatchObject({ duplicate: false, invoiceStatus: 'paid' });
+  });
+
   it('a partial payment increments amount_paid but leaves the invoice unpaid', async () => {
     const inv = await repo.insertInvoice({ projectId, invoiceNumber: `INV-P-${suffix}`, type: 'milestone', lineItems: [], subtotal: 2000, tax: 0, total: 2000 });
     const r = await repo.recordVerifiedPayment({ invoiceId: inv.id, amount: 500, method: 'payfast', reference: `pf-p-${suffix}`, receiptNumber: `RCPT-P-${suffix}` });

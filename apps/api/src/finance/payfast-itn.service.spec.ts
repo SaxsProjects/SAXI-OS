@@ -61,6 +61,12 @@ describe('PayfastItnService', () => {
     expect((await repo.getInvoice(invoiceId))?.amountPaid).toBe(3450);
   });
 
+  it('an unreconciled row with the same reference cannot suppress the real verified payment', async () => {
+    await repo.insertPayment({ invoiceId, amount: 3450, method: 'payfast', reference: '1089250' });
+    const out = await itn.handle(signedItn(baseFields()), '127.0.0.1');
+    expect(out).toMatchObject({ ok: true, action: 'recorded', invoiceStatus: 'paid' });
+  });
+
   it('rejects a tampered amount (signature no longer matches)', async () => {
     const fields = signedItn(baseFields());
     const tampered = fields.map(([k, v]) => (k === 'amount_gross' ? [k, '1.00'] : [k, v])) as Array<[string, string]>;
