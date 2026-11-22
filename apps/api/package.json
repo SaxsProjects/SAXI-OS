@@ -6,6 +6,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "start:dev": "ts-node-dev --respawn src/main.ts",
+    "db:migrate": "node dist/db/migrate-cli.js",
     "db:seed": "ts-node-dev ../../scripts/seed-registry.ts",
     "test": "jest"
   },

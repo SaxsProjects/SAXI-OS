@@ -68,6 +68,10 @@ jobs:
       - run: npm run build --workspace=@saxi-os/agent-contracts && npm run build --workspace=@saxi-os/ai-gateway
       - name: Apply init.sql (fails the build on any SQL error)
         run: psql "$INTEGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f infra/postgres/init.sql
+      - name: Apply migrations via the built CLI (and prove a re-run is a no-op)
+        run: npm run build --workspace=apps/api && npm run db:migrate --workspace=apps/api && npm run db:migrate --workspace=apps/api
+        env:
+          DATABASE_URL: ${{ env.INTEGRATION_DATABASE_URL }}
       - name: Run Postgres integration specs
         run: npx jest --runInBand --forceExit 'pg\.spec\.ts$'
         working-directory: apps/api

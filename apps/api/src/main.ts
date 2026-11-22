@@ -3,8 +3,24 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { AuthGuard } from './auth/auth.guard';
+import { Pool } from 'pg';
+import { runMigrations } from './db/migrate';
+
+async function migrateIfEnabled() {
+  if (process.env.MIGRATE_ON_START !== 'true' || !process.env.DATABASE_URL) return;
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  try {
+    const r = await runMigrations(pool, { log: (m) => console.log(`[migrate] ${m}`) });
+    console.log(`[migrate] ${r.applied.length} applied, ${r.alreadyApplied.length} already applied`);
+  } finally {
+    await pool.end();
+  }
+}
 
 async function bootstrap() {
+  // Fail fast: never serve traffic against a schema the code doesn't expect.
+  await migrateIfEnabled();
+
   // rawBody: PayFast ITN signatures are computed over the exact posted field order.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   // Behind Traefik/another proxy, set TRUST_PROXY (e.g. "1") so req.ip is the real client

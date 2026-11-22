@@ -75,7 +75,7 @@ service claims about itself.
 |---|---|---|
 | `docker-compose.yml` | PARTIAL | 2026-11-21: healthchecks added for postgres (`pg_isready`), redis (`ping`) and api (`/health`); n8n/api/web now `depends_on: condition: service_healthy`. `compose config` validates. Still dev-only (no TLS entrypoint); not brought up end-to-end this pass (Docker Desktop's WSL engine failed to start on this machine). |
 | `infra/postgres/init.sql` | COMPLETE (schema) — **was broken since 2026-09-23** | **2026-11-21: fixed a critical bug** — commit `4efee82` mangled the audit trigger's `$$` dollar-quoting to `$`, a syntax error. The Postgres image runs init with `ON_ERROR_STOP`, so every fresh database since then aborted at line 104 and never created the commerce/agents/knowledge/analytics/content schemas. Fixed and verified: the full file now applies cleanly (6 schemas). CI now applies it to a real pgvector Postgres on every push so this can't silently recur. | Real DDL across 6 schemas; `core.audit_log` is genuinely append-only (DB trigger blocks UPDATE/DELETE unconditionally). Two overlapping agent-registry seed blocks with an acknowledged-intentional overwrite — a minor smell, not a bug. |
-| Database migrations | NOT_IMPLEMENTED | The project relies entirely on `init.sql`; there is no migration/versioning tool. Any future schema change has no safe upgrade path for an existing database. |
+| Database migrations | COMPLETE | 2026-11-22: forward-only SQL runner (`apps/api/src/db/migrate.ts`, no new deps). `init.sql` is now the frozen baseline; changes go in `infra/postgres/migrations/NNNN_name.sql`. Each file runs in one transaction, is recorded in `core.schema_migrations` with a SHA-256 checksum (an edited applied file is refused; CRLF/LF-insensitive), and an advisory lock serialises concurrent runners. Runs on API boot when `MIGRATE_ON_START=true` (compose default) or via `npm run db:migrate`. Verified on real Postgres: apply, re-run no-op, rollback of a failing file, checksum drift, concurrent runners, and boot-time apply. First migration `0001` = the PayFast reconciled-reference unique index. |
 | Prometheus/Grafana | PARTIAL | Only scrapes `api:3001` and `n8n:5678`; no exporters for Postgres/Redis/Ollama/Traefik, no alerting rules. |
 
 ## Fake-success audit (project's core stated policy)
@@ -140,7 +140,7 @@ each individually re-verified line-by-line against the "no fake success" rule.
 
 ## Still not implemented (as of 2026-11-21)
 
-- Natural-language Command Center in the frontend, database migration tooling, incident
+- Natural-language Command Center in the frontend, incident
   management/escalation on repeated task failures, Google Drive/Gmail adapters, Docker build
   executor, real test executor for QA, AI-generated (vs template) marketing/dev-brief content,
   quote/invoice PDF generation and list endpoints, real GitHub-diff-based code review.
