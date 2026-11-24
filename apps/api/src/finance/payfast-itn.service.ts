@@ -3,7 +3,10 @@ import { timingSafeEqual } from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { AuditService } from '../audit/audit.service';
 import { FinanceRepository } from './finance.repository';
-import { payfastEncode, payfastSignature } from './finance.service';
+import { FinanceService, payfastEncode, payfastSignature } from './finance.service';
+import { EmailService } from '../notifications/email.service';
+
+const CONFIRMATION_EMAIL_TIMEOUT_MS = 8_000;
 
 /** Hosts PayFast documents as ITN sources; their resolved IPs form the allow-list. */
 const PAYFAST_HOSTS = ['www.payfast.co.za', 'sandbox.payfast.co.za', 'w1w.payfast.co.za', 'w2w.payfast.co.za'];
@@ -30,6 +33,8 @@ export class PayfastItnService {
   constructor(
     private readonly financeRepository: FinanceRepository,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly financeService?: FinanceService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
   private get merchantId() { return process.env.PAYFAST_MERCHANT_ID ?? ''; }
@@ -83,6 +88,9 @@ export class PayfastItnService {
     if (result.duplicate) return { ok: true, action: 'duplicate', paymentId: result.paymentId };
 
     await this.audit('payfast_payment_verified', invoiceId, { reference, amount, paymentId: result.paymentId, invoiceStatus: result.invoiceStatus });
+    // The payment is recorded; the client's confirmation email is best-effort and must never
+    // turn a verified payment into an ITN failure (PayFast would retry it).
+    await this.sendPaymentConfirmation(invoiceId, amount, reference, result.receiptNumber, data.email_address);
     return { ok: true, action: 'recorded', paymentId: result.paymentId, invoiceStatus: result.invoiceStatus, receiptNumber: result.receiptNumber };
   }
 
@@ -114,6 +122,48 @@ export class PayfastItnService {
   private reject(reason: string): ItnOutcome {
     this.logger.warn(`Rejected PayFast ITN: ${reason}`);
     return { ok: false, reason };
+  }
+
+  /** Emails the client a payment confirmation with the updated invoice PDF. Never throws. */
+  async sendPaymentConfirmation(invoiceId: string, amount: number, reference: string, receiptNumber: string | undefined, payerEmail?: string): Promise<'sent' | 'skipped' | 'failed'> {
+    if (!this.financeService || !this.emailService?.isConfigured()) return 'skipped';
+    try {
+      const work = (async () => {
+        const doc = await this.financeService!.getDocument('invoice', invoiceId);
+        const to = (doc.customer?.email || payerEmail || '').trim();
+        if (!to) return 'skipped' as const;
+        const { filename, pdf } = await this.financeService!.renderPdf('invoice', invoiceId);
+        const company = process.env.COMPANY_NAME || 'SAXS Projects';
+        const balance = Math.max(0, Math.round((doc.total - doc.amountPaid) * 100) / 100);
+        const lines = [
+          doc.customer?.contactName ? `Hi ${doc.customer.contactName},` : 'Hi,',
+          '',
+          `Thank you, we have received your payment of ${doc.currency} ${amount.toFixed(2)} for invoice ${doc.number}.`,
+          receiptNumber ? `Receipt number: ${receiptNumber}` : '',
+          `PayFast reference: ${reference}`,
+          balance > 0 ? `Balance still outstanding: ${doc.currency} ${balance.toFixed(2)}` : 'This invoice is now paid in full.',
+          '',
+          'The updated invoice is attached.',
+          '',
+          company,
+        ].filter((l, i, all) => l !== '' || all[i - 1] !== '');
+        const sent = await this.emailService!.send({
+          to,
+          subject: `${company}: payment received for invoice ${doc.number}`,
+          text: lines.join('\n'),
+          replyTo: process.env.COMPANY_EMAIL || undefined,
+          attachments: [{ filename, content: pdf, contentType: 'application/pdf' }],
+        });
+        await this.audit('finance.payment_confirmation_emailed', invoiceId, { to, messageId: sent.messageId, receiptNumber });
+        return 'sent' as const;
+      })();
+      const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), CONFIRMATION_EMAIL_TIMEOUT_MS).unref());
+      return await Promise.race([work, timeout]);
+    } catch (err) {
+      this.logger.error(`Payment confirmation email for invoice ${invoiceId} failed: ${(err as Error).message}`);
+      await this.audit('finance.payment_confirmation_failed', invoiceId, { reason: (err as Error).message });
+      return 'failed';
+    }
   }
 
   private async audit(action: string, invoiceId: string, metadata: Record<string, unknown>) {
