@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { DirectorModule } from '../director/director.module';
+import { AuditModule } from '../audit/audit.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { FinanceController } from './finance.controller';
 import { FinanceService } from './finance.service';
 import { FinanceRepository } from './finance.repository';
@@ -9,7 +11,7 @@ import { PayfastItnService } from './payfast-itn.service';
 import { FinancePdfService } from './finance-pdf.service';
 
 @Module({
-  imports: [AgentsModule, DirectorModule],
+  imports: [AgentsModule, DirectorModule, AuditModule, NotificationsModule],
   controllers: [FinanceController],
   providers: [FinanceService, FinanceRepository, FinanceTaskExecutorsService, PayfastItnService, FinancePdfService],
   exports: [FinanceService, FinanceRepository],

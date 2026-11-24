@@ -1,9 +1,11 @@
-import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DirectorService } from '../director/director.service';
 import { TasksService } from '../agents/tasks.service';
 import { FinanceDocument, FinanceRepository } from './finance.repository';
 import { FinancePdfService } from './finance-pdf.service';
+import { EmailService } from '../notifications/email.service';
+import { AuditService } from '../audit/audit.service';
 
 const INVOICE_STATUSES = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
 const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'expired'];
@@ -52,6 +54,8 @@ export class FinanceService {
     private readonly directorService: DirectorService,
     private readonly financeRepository: FinanceRepository,
     private readonly pdfService: FinancePdfService,
+    @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   /**
@@ -164,6 +168,61 @@ export class FinanceService {
     const pdf = await this.pdfService.render(doc, { payUrl });
     const safeNumber = doc.number.replace(/[^A-Za-z0-9._-]/g, '_');
     return { filename: `${kind === 'invoice' ? 'Invoice' : 'Quotation'}-${safeNumber}.pdf`, pdf };
+  }
+
+  /**
+   * Emails the rendered quote/invoice PDF (with the PayFast link for unpaid invoices) to the
+   * customer, or to `to` when given. Only reports success once the SMTP server accepted the
+   * message; nothing about the document's status is changed.
+   */
+  async emailDocument(
+    kind: 'invoice' | 'quote',
+    id: string,
+    opts: { to?: string; message?: string },
+    requestedBy: string,
+  ): Promise<{ sent: true; to: string; messageId: string; accepted: string[]; rejected: string[] }> {
+    if (!this.emailService?.isConfigured()) {
+      throw new ServiceUnavailableException('Email is not configured (set SMTP_HOST, SMTP_USER and SMTP_PASSWORD). Nothing was sent.');
+    }
+    const doc = await this.getDocument(kind, id);
+    const to = (opts.to ?? doc.customer?.email ?? '').trim();
+    if (!to) {
+      throw new BadRequestException(`This ${kind} has no customer email address; pass "to" explicitly.`);
+    }
+    const { filename, pdf } = await this.renderPdf(kind, id);
+    const company = process.env.COMPANY_NAME || 'SAXS Projects';
+    const label = kind === 'invoice' ? 'Invoice' : 'Quotation';
+    const greeting = doc.customer?.contactName ? `Hi ${doc.customer.contactName},` : 'Hi,';
+    const balance = Math.round((doc.total - doc.amountPaid) * 100) / 100;
+    const body = [
+      greeting,
+      '',
+      opts.message?.trim() ||
+        (kind === 'invoice'
+          ? `Please find attached ${label.toLowerCase()} ${doc.number}${balance > 0 ? ` for ${doc.currency} ${balance.toFixed(2)}` : ''}.`
+          : `Please find attached quotation ${doc.number}${doc.dueDate ? `, valid until ${doc.dueDate}` : ''}.`),
+      '',
+      'Reply to this email if you have any questions.',
+      '',
+      company,
+    ].join('\n');
+
+    const result = await this.emailService.send({
+      to,
+      subject: `${company} ${label} ${doc.number}`,
+      text: body,
+      replyTo: process.env.COMPANY_EMAIL || undefined,
+      attachments: [{ filename, content: pdf, contentType: 'application/pdf' }],
+    });
+    await this.auditService?.record({
+      actorType: 'user',
+      actorId: requestedBy,
+      action: `finance.${kind}_emailed`,
+      entityType: kind,
+      entityId: doc.id,
+      metadata: { to, messageId: result.messageId, accepted: result.accepted, rejected: result.rejected },
+    });
+    return { sent: true, to, ...result };
   }
 
   async generateForecast(period: string) {
