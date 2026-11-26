@@ -66,7 +66,7 @@ service claims about itself.
 |---|---|---|
 | Login, homepage lead form, customer portal | COMPLETE | All three fetch real API endpoints (`/auth/login`, `/sales/leads`, `/portal/:id`), no bypass/demo-token fallback in the actual auth/portal logic. |
 | Admin dashboard | COMPLETE (honest) | 2026-11-21: removed all invented numbers (revenue 150000 / profit 115000 / agent count 27) and the hardcoded "API Live" / "WhatsApp Active" badges (which also hardcoded a personal phone number). Found the real root cause too: the dashboard never sent the JWT, so every authenticated call 401'd and **only** the fake numbers were ever shown. Now sends `Authorization: Bearer`, redirects to login on 401, sign-out clears the token, and shows "Not available" / real integration-config state (new authenticated `GET /health/integrations`, booleans only). |
-| Command Center / natural-language interface | NOT_IMPLEMENTED | The admin page is labeled "Operations Director Command Center" but there is no chat/NL input anywhere in the frontend — it's a label only. |
+| Command Center / natural-language interface | IMPLEMENTED (2026-11-26) | `POST /director/command` (authenticated) plus a Command Center panel on `/admin`. A deterministic rule parser handles common phrasings; unmatched text goes to the AI gateway (`structured_extraction`) only when `OLLAMA_BASE_URL` or `OPENROUTER_API_KEY` is set, and the model output is strictly whitelisted (intents, statuses, fields). Read-only intents: pending approvals, invoices/quotes by status, agents, integration config status. Approve/reject is only *proposed* (one unambiguous match, or none) and runs only when the user clicks Confirm, which calls the existing decision endpoint. Verified: 22 unit tests (including injected/off-whitelist model output) and a live browser run (list, propose, confirm, re-list). No conversation memory; no write intents beyond approval decisions. |
 | Leftover demo content | COMPLETE | 2026-11-21: homepage demo-portal link replaced with Team Sign In; portal placeholder no longer suggests a token format. |
 
 ## Infrastructure
@@ -112,7 +112,7 @@ each individually re-verified line-by-line against the "no fake success" rule.
 ## Not implemented
 
 - Incident
-  management, database migrations tooling, the natural-language Command Center, real
+  management, real
   GitHub-diff-based code review, Docker healthchecks, CI lint/typecheck/security-gate
   enforcement.
 
@@ -140,7 +140,7 @@ each individually re-verified line-by-line against the "no fake success" rule.
 
 ## Still not implemented (as of 2026-11-21)
 
-- Natural-language Command Center in the frontend, incident
+- Incident
   management/escalation on repeated task failures, Google Drive/Gmail adapters, Docker build
   executor, real test executor for QA, AI-generated (vs template) marketing/dev-brief content,
   emailing invoices to customers, real GitHub-diff-based code review.

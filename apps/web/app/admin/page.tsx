@@ -23,6 +23,46 @@ interface AgentItem {
   status: string;
 }
 
+interface CommandResponse {
+  intent: string;
+  method: 'rules' | 'llm' | 'none';
+  reply: string;
+  data?: unknown;
+  proposedAction?: { type: 'decide_approval'; approvalId: string; decision: 'approve' | 'reject'; title: string; endpoint: string };
+}
+
+/** Renders command results generically: arrays as a compact table, objects as key/value rows. */
+function CommandData({ data }: { data: unknown }) {
+  if (Array.isArray(data)) {
+    if (data.length === 0) return null;
+    const cols = Object.keys(data[0] as object).filter((k) => k !== 'id').slice(0, 5);
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left text-gray-300">
+          <thead><tr>{cols.map((c) => <th key={c} className="py-1 pr-4 font-semibold text-gray-500 uppercase tracking-wider">{c}</th>)}</tr></thead>
+          <tbody>
+            {data.map((row, i) => (
+              <tr key={i} className="border-t border-gray-800">
+                {cols.map((c) => <td key={c} className="py-1 pr-4 font-mono">{String((row as Record<string, unknown>)[c] ?? '')}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (data && typeof data === 'object') {
+    return (
+      <ul className="text-xs font-mono text-gray-300 grid grid-cols-2 gap-1">
+        {Object.entries(data as Record<string, unknown>).map(([k, v]) => (
+          <li key={k}>{k}: {typeof v === 'object' && v && 'configured' in v ? ((v as { configured: boolean }).configured ? '✓ configured' : '✕ missing') : String(v)}</li>
+        ))}
+      </ul>
+    );
+  }
+  return null;
+}
+
 export default function AdminDashboardPage() {
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
   const [agents, setAgents] = useState<AgentItem[]>([]);
@@ -32,6 +72,10 @@ export default function AdminDashboardPage() {
   const [forecast, setForecast] = useState<{ status: string; message?: string; projectedRevenue?: number; netProfit?: number } | null>(null);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [integrations, setIntegrations] = useState<Record<string, { configured: boolean; requires: string[] }> | null>(null);
+
+  const [commandText, setCommandText] = useState('');
+  const [commandBusy, setCommandBusy] = useState(false);
+  const [commandLog, setCommandLog] = useState<Array<{ text: string; response?: CommandResponse; error?: string; resolved?: string }>>([]);
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -106,6 +150,43 @@ export default function AdminDashboardPage() {
       fetchData();
     } catch (err: any) {
       setActionStatus(`❌ Error: ${err.message}`);
+    }
+  };
+
+  const runCommand = async () => {
+    const text = commandText.trim();
+    if (!text) return;
+    setCommandBusy(true);
+    try {
+      const res = await authFetch('/director/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const body = await res.json().catch(() => ({}));
+      setCommandLog((log) => [res.ok ? { text, response: body as CommandResponse } : { text, error: body.message ?? `Request failed (HTTP ${res.status})` }, ...log].slice(0, 20));
+      setCommandText('');
+    } catch (err: any) {
+      setCommandLog((log) => [{ text, error: err.message }, ...log].slice(0, 20));
+    } finally {
+      setCommandBusy(false);
+    }
+  };
+
+  const confirmProposed = async (index: number) => {
+    const action = commandLog[index]?.response?.proposedAction;
+    if (!action) return;
+    try {
+      const res = await authFetch(action.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: action.decision, note: 'Confirmed via Command Center' }),
+      });
+      const outcome = res.ok ? `✅ ${action.decision === 'approve' ? 'Approved' : 'Rejected'}: ${action.title}` : `❌ Failed (HTTP ${res.status})`;
+      setCommandLog((log) => log.map((e, j) => (j === index ? { ...e, resolved: outcome } : e)));
+      if (res.ok) fetchData();
+    } catch (err: any) {
+      setCommandLog((log) => log.map((e, j) => (j === index ? { ...e, resolved: `❌ ${err.message}` } : e)));
     }
   };
 
@@ -240,6 +321,59 @@ export default function AdminDashboardPage() {
             </button>
           </div>
         </div>
+
+        {/* Command Center */}
+        <section className="glass-panel p-6 rounded-2xl space-y-4" aria-label="Command Center">
+          <div>
+            <h3 className="text-lg font-bold text-white">Command Center</h3>
+            <p className="text-xs text-gray-400">Ask in plain language. Read-only answers come back immediately; approvals always need your confirmation.</p>
+          </div>
+          <form
+            onSubmit={(e) => { e.preventDefault(); runCommand(); }}
+            className="flex gap-3"
+          >
+            <input
+              value={commandText}
+              onChange={(e) => setCommandText(e.target.value)}
+              maxLength={500}
+              placeholder='e.g. "show pending approvals", "list unpaid invoices", "approve #1"'
+              aria-label="Command"
+              className="flex-1 bg-gray-900/80 border border-gray-700/80 focus:border-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none"
+            />
+            <button type="submit" disabled={commandBusy || !commandText.trim()} className="gradient-btn text-white text-xs font-bold px-4 py-2.5 rounded-xl disabled:opacity-50">
+              {commandBusy ? 'Working…' : 'Run'}
+            </button>
+          </form>
+          <div className="space-y-3">
+            {commandLog.map((entry, i) => (
+              <div key={i} className="border border-gray-800 rounded-xl p-4 space-y-2">
+                <p className="text-xs font-mono text-indigo-300">› {entry.text}</p>
+                {entry.error ? (
+                  <p className="text-sm text-rose-300">{entry.error}</p>
+                ) : entry.response && (
+                  <>
+                    <p className="text-sm text-gray-100">
+                      {entry.response.reply}
+                      <span className="ml-2 text-[10px] uppercase tracking-wider text-gray-500">{entry.response.method === 'llm' ? 'interpreted by AI' : entry.response.method === 'rules' ? 'matched' : ''}</span>
+                    </p>
+                    <CommandData data={entry.response.data} />
+                    {entry.response.proposedAction && !entry.resolved && (
+                      <div className="flex gap-2 pt-1">
+                        <button onClick={() => confirmProposed(i)} className={`${entry.response.proposedAction.decision === 'approve' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'} text-white text-xs font-bold px-4 py-2 rounded-xl`}>
+                          Confirm {entry.response.proposedAction.decision}
+                        </button>
+                        <button onClick={() => setCommandLog((log) => log.map((e, j) => (j === i ? { ...e, resolved: 'Cancelled.' } : e)))} className="bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs px-4 py-2 rounded-xl border border-gray-700">
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                    {entry.resolved && <p className="text-xs text-gray-400">{entry.resolved}</p>}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Section: Pending Approvals Inbox */}
         <section className="space-y-4">
