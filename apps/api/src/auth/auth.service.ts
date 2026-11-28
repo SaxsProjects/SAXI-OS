@@ -62,6 +62,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     );
     if (!this.pool) return;
     await this.provisionConfiguredUsers();
+    const count = await this.pool.query<{ n: string }>("SELECT count(*)::text AS n FROM core.users WHERE role = 'owner' AND password_hash IS NOT NULL");
+    new Logger('Auth').log(`Owner accounts with a password in the database: ${count.rows[0]?.n ?? '0'}`);
   }
 
   async onModuleDestroy() {
@@ -144,6 +146,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     const user = await this.findUserByEmail(dto.email);
     if (!user || !user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
+      // Server log only (the caller always gets the same message); never logs the email or password.
+      const reason = !user ? 'no user with that email' : !user.passwordHash ? 'user has no password set' : 'password does not match';
+      new Logger('Auth').warn(`Sign-in refused: ${reason}`);
       throw new UnauthorizedException('Invalid credentials');
     }
 
