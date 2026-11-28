@@ -21,7 +21,7 @@ describe('Team Hub as the system of record for money', () => {
     controller = moduleRef.get(FinanceController);
     client.useFetch(async (url, init) => {
       calls.push({ url, init });
-      return new Response(JSON.stringify(init?.method === 'POST' ? { id: 7, status: 'draft' } : [{ id: 1 }]), { status: 200 });
+      return new Response(JSON.stringify(init?.method === 'POST' ? { id: 7, status: 'draft' } : [{ id: 1, status: 'issued' }]), { status: 200 });
     });
   });
 
@@ -31,7 +31,7 @@ describe('Team Hub as the system of record for money', () => {
   });
 
   it('reads from the hub with the key in a header, never the URL', async () => {
-    await expect(controller.hubInvoices()).resolves.toEqual([{ id: 1 }]);
+    await expect(controller.hubInvoices()).resolves.toEqual([{ id: 1, status: 'issued' }]);
     expect(calls[0].url).toBe('https://api.example.test/api/integrations/v1/invoices');
     expect(calls[0].url).not.toContain('sphub_');
     expect((calls[0].init?.headers as Record<string, string>)['X-Api-Key']).toBe('sphub_test_key');
@@ -55,6 +55,15 @@ describe('Team Hub as the system of record for money', () => {
     expect(err).toBeInstanceOf(BadGatewayException);
     expect(String(err.message)).toContain('invoices:read');
     expect(String(err.message)).not.toContain('sphub_test_key');
+  });
+
+  it('drops any personal field even if the hub sends one', async () => {
+    client.useFetch(async () =>
+      new Response(JSON.stringify([{ id: 4, status: 'new', name: 'Sipho Dube', email: 'sipho@example.com', phone: '0731112222', message: 'call me', nested: { a: 1 } }]), { status: 200 }),
+    );
+    const rows = await controller.hubEnquiries();
+    expect(rows).toEqual([{ id: 4, status: 'new' }]);
+    expect(JSON.stringify(rows)).not.toMatch(/Sipho|sipho@|0731112222|call me/);
   });
 
   it('needs https and both settings', async () => {

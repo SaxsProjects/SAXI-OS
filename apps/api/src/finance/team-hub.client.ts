@@ -7,6 +7,11 @@ import { BadGatewayException, Injectable, ServiceUnavailableException } from '@n
  * live there and only the founder issues or records them. SAXI-OS reads that data and saves *draft*
  * proposals for the founder to review. The key is made in the hub (Settings > Connected systems) and set
  * as TEAM_HUB_API_KEY; it never leaves the server.
+ *
+ * Privacy: the hub sends no personal information (names, emails, phone numbers, addresses, messages), and
+ * this client also keeps only an allow-list of non-personal fields, so nothing personal can reach SAXI-OS's
+ * agents or any outside AI service even if the hub's responses change. Never pass hub data to the AI gateway
+ * with anything added back.
  */
 export type HubScope = 'clients:read' | 'quotations:read' | 'invoices:read' | 'enquiries:read' | 'proposals:draft';
 
@@ -20,6 +25,28 @@ export interface HubDraftProposal {
   scope?: string;
   timeline?: string;
   why_us?: string;
+}
+
+/** Non-personal fields SAXI-OS may hold from the hub: IDs, statuses, dates and amounts. */
+const ALLOWED: Record<'clients' | 'quotations' | 'invoices' | 'enquiries' | 'proposal', readonly string[]> = {
+  clients: ['id', 'kind', 'label', 'created_at'],
+  quotations: ['id', 'number', 'client_id', 'project_id', 'status', 'issue_date', 'subtotal_cents', 'vat_cents', 'total_cents'],
+  invoices: [
+    'id', 'number', 'client_id', 'project_id', 'status', 'issue_date', 'due_date', 'subtotal_cents', 'vat_cents', 'total_cents',
+    'paid_cents', 'credited_cents', 'balance_cents', 'overdue',
+  ],
+  enquiries: ['id', 'service', 'source', 'status', 'client_id', 'created_at'],
+  proposal: ['id', 'client_id', 'status', 'service'],
+};
+
+export function keepAllowed(kind: keyof typeof ALLOWED, row: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!row || typeof row !== 'object') return out;
+  for (const key of ALLOWED[kind]) {
+    const value = (row as Record<string, unknown>)[key];
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) out[key] = value;
+  }
+  return out;
 }
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -73,23 +100,28 @@ export class TeamHubClient {
     return (await res.json()) as T;
   }
 
+  private async list(kind: 'clients' | 'quotations' | 'invoices' | 'enquiries') {
+    const rows = await this.call<unknown>(`/${kind}`);
+    return Array.isArray(rows) ? rows.map((r) => keepAllowed(kind, r)) : [];
+  }
+
   clients() {
-    return this.call<unknown[]>('/clients');
+    return this.list('clients');
   }
 
   quotations() {
-    return this.call<unknown[]>('/quotations');
+    return this.list('quotations');
   }
 
   invoices() {
-    return this.call<unknown[]>('/invoices');
+    return this.list('invoices');
   }
 
   enquiries() {
-    return this.call<unknown[]>('/enquiries');
+    return this.list('enquiries');
   }
 
-  draftProposal(body: HubDraftProposal) {
-    return this.call<{ id: number; status: string }>('/proposals', { method: 'POST', body: JSON.stringify(body) });
+  async draftProposal(body: HubDraftProposal) {
+    return keepAllowed('proposal', await this.call<unknown>('/proposals', { method: 'POST', body: JSON.stringify(body) }));
   }
 }
