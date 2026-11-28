@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { API_URL, setToken } from '../../lib/api';
 import { IconLock } from '../../lib/icons';
+import { PasswordInput } from '../../lib/PasswordInput';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -51,7 +52,7 @@ export default function LoginPage() {
             </div>
             <div className="field">
               <label htmlFor="password">Password</label>
-              <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             {error && <div className="notice-box notice-error" role="alert">{error}</div>}
             <button className="btn btn-primary btn-lg btn-block" disabled={busy || !email || !password}>
