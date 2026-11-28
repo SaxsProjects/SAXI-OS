@@ -21,7 +21,9 @@ export class WhatsappService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    if (process.env.NODE_ENV === 'test') {
+    // WhatsApp Web (Baileys) is an unofficial connection that can get a number banned and needs a persistent
+    // session folder, so it only starts when explicitly switched on.
+    if (process.env.NODE_ENV === 'test' || process.env.WHATSAPP_ENABLED !== 'true') {
       return;
     }
     await this.connectToWhatsApp();
