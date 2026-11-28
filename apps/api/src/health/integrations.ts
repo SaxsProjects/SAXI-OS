@@ -10,6 +10,7 @@ export function integrationStatus(env: NodeJS.ProcessEnv = process.env): Integra
     database: entry('DATABASE_URL'),
     payfast: entry('PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_NOTIFY_URL'),
     whatsappTwilio: entry('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'OWNER_WHATSAPP_TO'),
+    teamHub: entry('TEAM_HUB_URL', 'TEAM_HUB_API_KEY'),
     github: entry('GITHUB_TOKEN'),
     vercel: entry('VERCEL_TOKEN'),
     ollama: entry('OLLAMA_BASE_URL'),
