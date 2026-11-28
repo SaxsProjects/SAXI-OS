@@ -1,84 +1,66 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
+import { API_URL, setToken } from '../../lib/api';
+import { IconLock } from '../../lib/icons';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
-  const [isSuccess, setIsSuccess] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    setIsLoading(true);
-    setStatusMessage('Authenticating with SAXI OS Core...');
-
+    setBusy(true);
+    setError('');
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-      const res = await fetch(`${apiUrl}/auth/login`, {
+      const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Invalid email or password');
-      }
-
-      const data = await res.json();
-      localStorage.setItem('saxi_token', data.accessToken);
-      setIsSuccess(true);
-      setStatusMessage(`Authenticated as ${data.user.name} (${data.user.role}). Redirecting to Admin Dashboard...`);
-
-      setTimeout(() => {
-        window.location.href = '/admin';
-      }, 1000);
-    } catch (err: any) {
-      setIsSuccess(false);
-      setStatusMessage(err.message || 'Connection failed to the SAXI OS API.');
-    } finally {
-      setIsLoading(false);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(res.status === 401 ? 'That email and password do not match.' : body.message || 'Sign-in failed.');
+      setToken(body.accessToken);
+      window.location.href = '/admin';
+    } catch (err) {
+      setError(err instanceof TypeError ? 'SAXI-OS is waking up or unreachable. Wait a minute and try again.' : (err as Error).message);
+      setBusy(false);
     }
-  };
+  }
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-gray-950 via-slate-900 to-indigo-950">
-      <div className="w-full max-w-md glass-panel p-8 rounded-2xl shadow-2xl">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600/20 text-indigo-400 mb-4 border border-indigo-500/30">
-            <span className="text-3xl font-extrabold tracking-tighter gradient-text">SX</span>
-          </div>
-          <h1 className="text-3xl font-extrabold gradient-text">SAXI OS</h1>
-          <p className="text-sm text-gray-400 mt-1">SAXS Projects — AI Operating System</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Email Address</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-gray-900/80 border border-gray-700/80 focus:border-indigo-500 rounded-xl px-4 py-3 text-white placeholder-gray-500 outline-none transition"
-              placeholder="you@example.com" required autoComplete="username" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Password</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-gray-900/80 border border-gray-700/80 focus:border-indigo-500 rounded-xl px-4 py-3 text-white placeholder-gray-500 outline-none transition"
-              placeholder="••••••••" required autoComplete="current-password" />
-          </div>
-          <button type="submit" disabled={isLoading}
-            className="w-full gradient-btn text-white font-bold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-indigo-500/25 transition duration-200 disabled:opacity-50">
-            {isLoading ? 'Authenticating...' : 'Sign In to SAXI OS'}
-          </button>
-        </form>
-
-        {statusMessage && (
-          <div className={`mt-6 p-4 rounded-xl text-xs font-mono border ${isSuccess ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300' : 'bg-rose-950/40 border-rose-500/30 text-rose-300'}`}>
-            {statusMessage}
-          </div>
-        )}
-      </div>
-    </main>
+    <div className="auth-page">
+      <header className="auth-header">
+        <span className="auth-logo">
+          <img src="/logo-mark.png" alt="" className="auth-mark" />
+          <img src="/logo-wordmark.png" alt="SaxsProjects" className="auth-word" />
+        </span>
+        <span className="auth-header-tag">SAXI-OS</span>
+      </header>
+      <main className="auth-main" id="main">
+        <section className="auth-card" aria-labelledby="auth-title">
+          <span className="auth-icon" aria-hidden="true"><IconLock size={20} /></span>
+          <h1 id="auth-title" className="auth-title">Sign in</h1>
+          <p className="auth-subtitle">The SaxsProjects operations system. Founder and staff only.</p>
+          <form className="auth-form" onSubmit={submit} noValidate>
+            <div className="field">
+              <label htmlFor="email">Email</label>
+              <input id="email" className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </div>
+            {error && <div className="notice-box notice-error" role="alert">{error}</div>}
+            <button className="btn btn-primary btn-lg btn-block" disabled={busy || !email || !password}>
+              {busy ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+        </section>
+        <p className="auth-footnote">SaxsProjects (Pty) Ltd · SAXI-OS</p>
+      </main>
+    </div>
   );
 }
