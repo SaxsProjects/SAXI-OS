@@ -105,8 +105,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       await this.pool.query(
         `INSERT INTO core.users (id, email, name, role, password_hash)
          VALUES ($1, lower($2), $3, $4, $5)
-         ON CONFLICT (email) DO UPDATE
-         SET name = EXCLUDED.name, role = EXCLUDED.role, password_hash = EXCLUDED.password_hash`,
+         ON CONFLICT (id) DO UPDATE
+         SET email = EXCLUDED.email, name = EXCLUDED.name, role = EXCLUDED.role, password_hash = EXCLUDED.password_hash`,
         [user.id, user.email.trim(), user.name, user.role, user.passwordHash],
       );
     }
