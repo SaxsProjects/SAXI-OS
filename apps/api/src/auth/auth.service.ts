@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createHmac, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Pool } from 'pg';
 import { AuditService } from '../audit/audit.service';
@@ -16,6 +16,19 @@ interface AuthUser {
   passwordHash: string;
 }
 
+/** Removes spaces, line breaks and wrapping quotes that are easy to paste into a host's settings by mistake. */
+export function cleanHash(value: string | undefined): string {
+  return (value ?? '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
+/** Describes a password hash's format for the logs without revealing it. */
+export function describeHash(hash: string): string {
+  if (!hash) return 'NOT SET';
+  if (/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/i.test(hash)) return 'OK (scrypt)';
+  if (/^[a-f0-9]{64}$/i.test(hash)) return 'OK (legacy sha256)';
+  return `INVALID (expected "scrypt$<32 hex>$<128 hex>", got ${hash.length} characters)`;
+}
+
 @Injectable()
 export class AuthService implements OnModuleInit, OnModuleDestroy {
   private readonly jwtSecret = process.env.AUTH_SECRET ?? '';
@@ -29,20 +42,24 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       email: process.env.OWNER_EMAIL ?? 'owner@saxi.co.za',
       name: process.env.OWNER_NAME ?? 'SAXI Owner',
       role: 'owner',
-      passwordHash: process.env.OWNER_PASSWORD_HASH ?? '',
+      passwordHash: cleanHash(process.env.OWNER_PASSWORD_HASH),
     },
     {
       id: '00000000-0000-0000-0000-000000000002',
       email: process.env.STAFF_EMAIL ?? 'staff@saxi.co.za',
       name: process.env.STAFF_NAME ?? 'SAXI Staff User',
       role: 'staff',
-      passwordHash: process.env.STAFF_PASSWORD_HASH ?? '',
+      passwordHash: cleanHash(process.env.STAFF_PASSWORD_HASH),
     },
   ];
 
   constructor(private readonly audit?: AuditService) {}
 
   async onModuleInit() {
+    // Says whether the owner login is set up correctly without ever logging the email or the hash.
+    new Logger('Auth').log(
+      `Owner login: OWNER_EMAIL ${process.env.OWNER_EMAIL ? 'set' : 'NOT SET'}, OWNER_PASSWORD_HASH ${describeHash(this.configuredUsers[0].passwordHash)}`,
+    );
     if (!this.pool) return;
     await this.provisionConfiguredUsers();
   }
