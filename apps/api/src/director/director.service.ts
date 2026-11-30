@@ -28,9 +28,9 @@ export class DirectorService {
 
   async sendWhatsappAlert(title: string, summary: string) {
     if (this.whatsappService) {
-      const baileysRes = await this.whatsappService.sendOwnerApprovalAlert(title, summary);
-      if (baileysRes.sent) {
-        return { sent: true, provider: 'baileys' };
+      const cloudRes = await this.whatsappService.sendOwnerApprovalAlert(title, summary);
+      if (cloudRes.sent) {
+        return { sent: true, provider: 'whatsapp-cloud' };
       }
     }
 
