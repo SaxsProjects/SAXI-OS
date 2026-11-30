@@ -15,7 +15,7 @@ export function integrationStatus(env: NodeJS.ProcessEnv = process.env): Integra
     vercel: entry('VERCEL_TOKEN'),
     ollama: entry('OLLAMA_BASE_URL'),
     openrouter: entry('OPENROUTER_API_KEY'),
-    whatsappWeb: { configured: env.WHATSAPP_ENABLED === 'true', requires: ['WHATSAPP_ENABLED=true'] },
+    whatsappCloud: entry('WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN', 'OWNER_WHATSAPP_TO'),
     taskWorker: { configured: env.TASK_WORKER_ENABLED === 'true', requires: ['TASK_WORKER_ENABLED=true'] },
   };
 }
