@@ -66,6 +66,13 @@ export class FinanceController {
     this.sendPdf(res, await this.financeService.renderPdf('invoice', id));
   }
 
+  /** Emails the invoice PDF to the customer (or `to`). Reports only what the SMTP server accepted. */
+  @Post('invoices/:id/email')
+  @HttpCode(200)
+  emailInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() body: { to?: string; message?: string } = {}) {
+    return this.financeService.emailDocument('invoice', id, body ?? {}, 'owner');
+  }
+
   @Get('quotes')
   listQuotes(@Query('status') status?: string, @Query('limit') limit?: string) {
     return this.financeService.listDocuments('quote', status, limit ? Number(limit) : undefined);
@@ -79,6 +86,13 @@ export class FinanceController {
   @Get('quotes/:id/pdf')
   async quotePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: PdfResponse) {
     this.sendPdf(res, await this.financeService.renderPdf('quote', id));
+  }
+
+  /** Emails the quotation PDF to the customer (or `to`). */
+  @Post('quotes/:id/email')
+  @HttpCode(200)
+  emailQuote(@Param('id', ParseUUIDPipe) id: string, @Body() body: { to?: string; message?: string } = {}) {
+    return this.financeService.emailDocument('quote', id, body ?? {}, 'owner');
   }
 
   private sendPdf(res: PdfResponse, { filename, pdf }: { filename: string; pdf: Buffer }) {

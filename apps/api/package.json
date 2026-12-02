@@ -8,7 +8,8 @@
     "start:dev": "ts-node-dev --respawn src/main.ts",
     "db:migrate": "node dist/db/migrate-cli.js",
     "db:seed": "ts-node-dev ../../scripts/seed-registry.ts",
-    "test": "jest"
+    "test": "jest",
+    "hash-password": "node scripts/hash-password.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
@@ -16,7 +17,8 @@
     "@nestjs/platform-express": "^10.4.15",
     "@saxi-os/agent-contracts": "*",
     "@saxi-os/ai-gateway": "*",
-    "drizzle-orm": "^0.36.4",
+    "drizzle-orm": "0.45.4",
+    "nodemailer": "10.4.0",
     "pdfkit": "0.20.2",
     "pg": "^8.13.1",
     "reflect-metadata": "^0.2.2",

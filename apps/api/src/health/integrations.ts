@@ -9,6 +9,7 @@ export function integrationStatus(env: NodeJS.ProcessEnv = process.env): Integra
   return {
     database: entry('DATABASE_URL'),
     payfast: entry('PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_NOTIFY_URL'),
+    email: entry('SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'),
     whatsappTwilio: entry('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'OWNER_WHATSAPP_TO'),
     teamHub: entry('TEAM_HUB_URL', 'TEAM_HUB_API_KEY'),
     github: entry('GITHUB_TOKEN'),

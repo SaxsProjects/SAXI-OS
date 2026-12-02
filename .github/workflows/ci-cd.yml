@@ -35,8 +35,8 @@ jobs:
       - name: Type check (API + web, no emit)
         run: npx tsc --noEmit -p apps/api/tsconfig.json && npx tsc --noEmit -p apps/web/tsconfig.json
 
-      - name: Security audit (report only)
-        run: npm audit --audit-level=critical --omit=dev || true
+      - name: Security audit (fails on high or critical in production dependencies)
+        run: npm audit --audit-level=high --omit=dev
 
       - name: Deployment Success Summary
         run: echo "SAXI OS validation pipeline passed. Production deployment still requires configured infrastructure and secrets."

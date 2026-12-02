@@ -1,7 +1,10 @@
-import { Injectable, BadRequestException, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Pool } from 'pg';
 import { TasksService } from '../agents/tasks.service';
 import { FinanceService, CreateQuotePayload } from '../finance/finance.service';
+import { EmailService } from '../notifications/email.service';
+
+type NotificationResult = 'sent' | 'skipped' | 'failed';
 
 export interface LeadInput {
   contactName: string;
@@ -15,10 +18,12 @@ export interface LeadInput {
 @Injectable()
 export class SalesService implements OnModuleDestroy {
   private readonly pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 5 }) : null;
+  private readonly logger = new Logger(SalesService.name);
 
   constructor(
     private readonly tasksService: TasksService,
     private readonly financeService: FinanceService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
   async onModuleDestroy() {
@@ -76,6 +81,8 @@ export class SalesService implements OnModuleDestroy {
       requestedBy: 'system',
     });
 
+    const notifications = await this.notifyLead(input);
+
     // A submitted lead is not automatically "qualified". Qualification is a later business decision.
     return {
       taskId: task.id,
@@ -83,7 +90,57 @@ export class SalesService implements OnModuleDestroy {
       leadStatus: 'new',
       contactName: input.contactName,
       businessName: input.businessName,
+      notifications,
     };
+  }
+
+  /**
+   * Emails the business about the new lead and sends the person a short acknowledgement.
+   * Best-effort: the lead is already saved, so an email problem never loses it.
+   */
+  private async notifyLead(input: LeadInput): Promise<{ owner: NotificationResult; customer: NotificationResult }> {
+    if (!this.emailService?.isConfigured()) return { owner: 'skipped', customer: 'skipped' };
+    const company = process.env.COMPANY_NAME || 'SAXS Projects';
+    const ownerTo = process.env.LEAD_NOTIFY_EMAIL || process.env.COMPANY_EMAIL || process.env.OWNER_EMAIL || '';
+    const attempt = async (fn: () => Promise<unknown>): Promise<NotificationResult> => {
+      try {
+        await fn();
+        return 'sent';
+      } catch (err) {
+        this.logger.error(`Lead notification failed: ${(err as Error).message}`);
+        return 'failed';
+      }
+    };
+    const owner: NotificationResult = ownerTo
+      ? await attempt(() => this.emailService!.send({
+          to: ownerTo,
+          replyTo: input.email.trim(),
+          subject: `New lead: ${input.businessName.trim()} (${input.serviceInterest.trim()})`,
+          text: [
+            `Name: ${input.contactName.trim()}`,
+            `Business: ${input.businessName.trim()}`,
+            `Email: ${input.email.trim()}`,
+            input.phone ? `Phone: ${input.phone}` : null,
+            `Interested in: ${input.serviceInterest.trim()}`,
+            input.notes ? `\nNotes:\n${input.notes}` : null,
+            '\nReply to this email to answer them directly.',
+          ].filter(Boolean).join('\n'),
+        }))
+      : 'skipped';
+    const customer = await attempt(() => this.emailService!.send({
+      to: input.email.trim(),
+      replyTo: ownerTo || undefined,
+      subject: `${company}: we received your enquiry`,
+      text: [
+        `Hi ${input.contactName.trim()},`,
+        '',
+        `Thank you for contacting ${company} about ${input.serviceInterest.trim()}.`,
+        'We will reply within one business day with next steps and a written quotation.',
+        '',
+        company,
+      ].join('\n'),
+    }));
+    return { owner, customer };
   }
 
   async createQuotation(quotePayload: CreateQuotePayload) {
