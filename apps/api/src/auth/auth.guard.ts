@@ -13,6 +13,8 @@ export class AuthGuard implements CanActivate {
     if (method === 'POST' && (path === '/sales/leads' || path === '/sales/interview')) return true;
     // PayFast ITN: authenticated by signature + source IP + server-side validation, not a JWT.
     if (method === 'POST' && path === '/finance/payfast/notify') return true;
+    // WhatsApp Cloud API webhook: verify token on GET, app-secret signature on POST (WhatsappController).
+    if ((method === 'GET' || method === 'POST') && path === '/notifications/whatsapp/webhook') return true;
     return false;
   }
 

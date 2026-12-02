@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Pool } from 'pg';
-import { runMigrations } from './migrate';
+import { defaultBaselinePath, defaultMigrationsDir, runMigrations } from './migrate';
 
 const url = process.env.INTEGRATION_DATABASE_URL;
 const describePg = url ? describe : describe.skip;
@@ -73,5 +73,36 @@ describePg('runMigrations against real Postgres', () => {
     const t2 = `${schema}.concurrent_migrations`;
     const results = await Promise.all([runMigrations(pool, { dir, table: t2 }), runMigrations(pool, { dir, table: t2 })]);
     expect(results.map((r) => r.applied.length).sort()).toEqual([0, 1]);
+  });
+});
+
+describePg('runMigrations on an empty hosted database', () => {
+  const name = `it_empty_${Date.now().toString(36)}`;
+  let admin: Pool;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    admin = new Pool({ connectionString: url, max: 1 });
+    await admin.query(`CREATE DATABASE ${name}`);
+    const u = new URL(url as string);
+    u.pathname = `/${name}`;
+    pool = new Pool({ connectionString: u.toString(), max: 2 });
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.end();
+  });
+
+  it('applies the init.sql baseline first, then the migrations, and only once', async () => {
+    const first = await runMigrations(pool, { baseline: defaultBaselinePath(), dir: defaultMigrationsDir() });
+    expect(first.applied.length).toBeGreaterThan(0);
+    const commerce = await pool.query("SELECT to_regnamespace('commerce') IS NOT NULL AS ok");
+    expect(commerce.rows[0].ok).toBe(true);
+    const rows = await pool.query("SELECT version FROM core.schema_migrations WHERE version = '0000'");
+    expect(rows.rowCount).toBe(1);
+    const second = await runMigrations(pool, { baseline: defaultBaselinePath(), dir: defaultMigrationsDir() });
+    expect(second.applied).toEqual([]);
   });
 });

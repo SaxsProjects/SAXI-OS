@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, BadRequestException, ServiceUnavailableException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createHmac, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Pool } from 'pg';
 import { AuditService } from '../audit/audit.service';
@@ -16,6 +16,19 @@ interface AuthUser {
   passwordHash: string;
 }
 
+/** Removes spaces, line breaks and wrapping quotes that are easy to paste into a host's settings by mistake. */
+export function cleanHash(value: string | undefined): string {
+  return (value ?? '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
+/** Describes a password hash's format for the logs without revealing it. */
+export function describeHash(hash: string): string {
+  if (!hash) return 'NOT SET';
+  if (/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/i.test(hash)) return 'OK (scrypt)';
+  if (/^[a-f0-9]{64}$/i.test(hash)) return 'OK (legacy sha256)';
+  return `INVALID (expected "scrypt$<32 hex>$<128 hex>", got ${hash.length} characters)`;
+}
+
 @Injectable()
 export class AuthService implements OnModuleInit, OnModuleDestroy {
   private readonly jwtSecret = process.env.AUTH_SECRET ?? '';
@@ -29,22 +42,28 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       email: process.env.OWNER_EMAIL ?? 'owner@saxi.co.za',
       name: process.env.OWNER_NAME ?? 'SAXI Owner',
       role: 'owner',
-      passwordHash: process.env.OWNER_PASSWORD_HASH ?? '',
+      passwordHash: cleanHash(process.env.OWNER_PASSWORD_HASH),
     },
     {
       id: '00000000-0000-0000-0000-000000000002',
       email: process.env.STAFF_EMAIL ?? 'staff@saxi.co.za',
       name: process.env.STAFF_NAME ?? 'SAXI Staff User',
       role: 'staff',
-      passwordHash: process.env.STAFF_PASSWORD_HASH ?? '',
+      passwordHash: cleanHash(process.env.STAFF_PASSWORD_HASH),
     },
   ];
 
   constructor(private readonly audit?: AuditService) {}
 
   async onModuleInit() {
+    // Says whether the owner login is set up correctly without ever logging the email or the hash.
+    new Logger('Auth').log(
+      `Owner login: OWNER_EMAIL ${process.env.OWNER_EMAIL ? 'set' : 'NOT SET'}, OWNER_PASSWORD_HASH ${describeHash(this.configuredUsers[0].passwordHash)}`,
+    );
     if (!this.pool) return;
     await this.provisionConfiguredUsers();
+    const count = await this.pool.query<{ n: string }>("SELECT count(*)::text AS n FROM core.users WHERE role = 'owner' AND password_hash IS NOT NULL");
+    new Logger('Auth').log(`Owner accounts with a password in the database: ${count.rows[0]?.n ?? '0'}`);
   }
 
   async onModuleDestroy() {
@@ -86,8 +105,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       await this.pool.query(
         `INSERT INTO core.users (id, email, name, role, password_hash)
          VALUES ($1, lower($2), $3, $4, $5)
-         ON CONFLICT (email) DO UPDATE
-         SET name = EXCLUDED.name, role = EXCLUDED.role, password_hash = EXCLUDED.password_hash`,
+         ON CONFLICT (id) DO UPDATE
+         SET email = EXCLUDED.email, name = EXCLUDED.name, role = EXCLUDED.role, password_hash = EXCLUDED.password_hash`,
         [user.id, user.email.trim(), user.name, user.role, user.passwordHash],
       );
     }
@@ -127,6 +146,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     const user = await this.findUserByEmail(dto.email);
     if (!user || !user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
+      // Server log only (the caller always gets the same message); never logs the email or password.
+      const reason = !user ? 'no user with that email' : !user.passwordHash ? 'user has no password set' : 'password does not match';
+      new Logger('Auth').warn(`Sign-in refused: ${reason}`);
       throw new UnauthorizedException('Invalid credentials');
     }
 

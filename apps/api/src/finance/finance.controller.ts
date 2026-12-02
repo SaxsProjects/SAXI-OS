@@ -1,28 +1,40 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
 
 interface PdfResponse { set(headers: Record<string, string>): void; end(body: Buffer): void }
 import { FinanceService, CreateInvoicePayload, CreateQuotePayload } from './finance.service';
 import { PayfastItnService } from './payfast-itn.service';
+import { HubDraftProposal, TeamHubClient, teamHubConfigured } from './team-hub.client';
 
 @Controller('finance')
 export class FinanceController {
   constructor(
     private readonly financeService: FinanceService,
     private readonly payfastItnService: PayfastItnService,
+    private readonly teamHub: TeamHubClient,
   ) {}
+
+  /** Once the Team Hub is connected it owns quotes, invoices and payments; SAXI-OS must not keep a second set. */
+  private requireLocalLedger(): void {
+    if (teamHubConfigured()) {
+      throw new ConflictException('Quotes, invoices and payments are kept in the Team Hub. Save a draft proposal with POST /finance/hub/proposals; the founder issues it in the hub.');
+    }
+  }
 
   @Post('invoices')
   createInvoice(@Body() body: CreateInvoicePayload) {
+    this.requireLocalLedger();
     return this.financeService.createInvoiceTask(body, 'owner');
   }
 
   @Post('quotes')
   createQuote(@Body() body: CreateQuotePayload) {
+    this.requireLocalLedger();
     return this.financeService.createQuoteTask(body, 'owner');
   }
 
   @Post('payments')
   recordPayment(@Body() body: Parameters<FinanceService['recordPayment']>[0]) {
+    this.requireLocalLedger();
     return this.financeService.recordPayment(body, 'owner');
   }
 
@@ -92,6 +104,36 @@ export class FinanceController {
       'X-Content-Type-Options': 'nosniff',
     });
     res.end(pdf);
+  }
+
+  // ---- Team Hub (system of record for money): read, and save drafts for the founder ----
+
+  @Get('hub/clients')
+  hubClients() {
+    return this.teamHub.clients();
+  }
+
+  @Get('hub/quotations')
+  hubQuotations() {
+    return this.teamHub.quotations();
+  }
+
+  @Get('hub/invoices')
+  hubInvoices() {
+    return this.teamHub.invoices();
+  }
+
+  @Get('hub/enquiries')
+  hubEnquiries() {
+    return this.teamHub.enquiries();
+  }
+
+  @Post('hub/proposals')
+  hubDraftProposal(@Body() body: HubDraftProposal) {
+    if (!body || !Number.isInteger(body.client_id) || typeof body.title !== 'string' || body.title.trim().length < 2) {
+      throw new BadRequestException('client_id (number) and title are required');
+    }
+    return this.teamHub.draftProposal(body);
   }
 
   @Get('forecast')

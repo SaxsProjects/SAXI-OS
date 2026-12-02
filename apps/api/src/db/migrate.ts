@@ -6,7 +6,8 @@ import { Pool } from 'pg';
 /**
  * Minimal forward-only SQL migration runner.
  *
- * - `infra/postgres/init.sql` is the frozen baseline (applied once by the Postgres image).
+ * - `infra/postgres/init.sql` is the frozen baseline. The Postgres image applies it locally; on a hosted, empty
+ *   database (Neon, Render) the runner applies it first and records it as version `0000`.
  * - Every schema change after 2026-11-22 goes in `infra/postgres/migrations/NNNN_name.sql`.
  * - Each file runs in its own transaction and is recorded in `core.schema_migrations`
  *   with a SHA-256 checksum; editing an already-applied file is detected and refused.
@@ -48,6 +49,12 @@ export interface RunOptions {
   log?: (message: string) => void;
   /** Tracking table; overridable only so tests don't collide with real versions. */
   table?: string;
+  /** Baseline SQL file applied first on an empty database. Defaults to infra/postgres/init.sql for real runs only. */
+  baseline?: string | false;
+}
+
+export function defaultBaselinePath(): string {
+  return resolve(defaultMigrationsDir(), '..', 'init.sql');
 }
 
 export async function runMigrations(pool: Pool, opts: RunOptions = {}): Promise<MigrationResult> {
@@ -66,6 +73,27 @@ export async function runMigrations(pool: Pool, opts: RunOptions = {}): Promise<
       checksum text NOT NULL,
       applied_at timestamptz NOT NULL DEFAULT now()
     )`);
+    const baselinePath = opts.baseline ?? (opts.dir ? false : defaultBaselinePath());
+    if (baselinePath) {
+      const empty = await client.query<{ empty: boolean }>("SELECT to_regnamespace('commerce') IS NULL AS empty");
+      const done = await client.query(`SELECT 1 FROM ${table} WHERE version = '0000'`);
+      if (empty.rows[0]?.empty && done.rowCount === 0) {
+        if (!existsSync(baselinePath)) throw new Error(`Baseline not found: ${baselinePath}`);
+        const sql = readFileSync(baselinePath, 'utf8').replace(/\r\n/g, '\n');
+        try {
+          await client.query('BEGIN');
+          await client.query(sql);
+          await client.query(`INSERT INTO ${table} (version, name, checksum) VALUES ('0000', 'baseline init.sql', $1)`, [
+            createHash('sha256').update(sql).digest('hex'),
+          ]);
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw new Error(`Baseline init.sql failed and was rolled back: ${(err as Error).message}`);
+        }
+        log('applied baseline init.sql');
+      }
+    }
     const appliedRows = await client.query<{ version: string; name: string; checksum: string }>(`SELECT version, name, checksum FROM ${table}`);
     const applied = new Map(appliedRows.rows.map((r) => [r.version, r]));
 

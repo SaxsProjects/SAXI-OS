@@ -3,6 +3,7 @@ import { HealthController } from './health/health.controller';
 import { AgentsModule } from './agents/agents.module';
 import { DirectorModule } from './director/director.module';
 import { FinanceModule } from './finance/finance.module';
+import { CommandModule } from './command/command.module';
 import { AuthModule } from './auth/auth.module';
 import { SalesModule } from './sales/sales.module';
 import { DocumentManagerModule } from './documents/document-manager.module';
@@ -19,6 +20,7 @@ import { AuditModule } from './audit/audit.module';
     AgentsModule,
     DirectorModule,
     FinanceModule,
+    CommandModule,
     AuthModule,
     SalesModule,
     DocumentManagerModule,
